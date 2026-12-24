@@ -77,7 +77,9 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 /* Worksheet table: full width above the preview, every column visible. */
 .tableBar{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
 .tableBar b{font-size:14px;color:var(--ink)}
-.tableBar button{margin:0 0 0 auto;padding:4px 12px;font-size:12px;background:#eef4fa;color:var(--ink);border:1px solid var(--line)}
+.tableBar .zoomHint{margin-left:auto;white-space:nowrap}
+.tableBar .zoomHint.on{color:var(--accent);font-weight:600}
+.tableBar button{margin:0;white-space:nowrap;padding:4px 12px;font-size:12px;background:#eef4fa;color:var(--ink);border:1px solid var(--line)}
 .tableBar button:hover{background:#e4edf6}
 .tablewrap{margin-top:6px;max-height:206px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 #analysis{border-collapse:separate;border-spacing:0;width:100%}
@@ -117,15 +119,18 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .pdf-page{position:relative;background:#fff;overflow:hidden;page-break-after:always}
 .small{font-size:12px;color:var(--muted)}
 
-.previewPages{position:relative;display:flex;flex-direction:column;gap:18px;align-items:center;height:100%;overflow:auto;padding:8px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;transform-origin:top center}/* never wider than the panel, so A3 landscape is not cut off at the sides */
-.previewPages .pdf-page{max-width:100%}
+.previewPages{position:relative;display:flex;flex-direction:column;gap:18px;height:100%;overflow:auto;scrollbar-gutter:stable;padding:8px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;margin:0 auto}/* auto margins, not align-items: a page zoomed wider than the panel must stay scrollable to its left edge */
+/* zoom mode: the wheel zooms and dragging moves the page */
+.previewPages.zooming{outline:2px solid var(--accent);outline-offset:1px;cursor:grab;user-select:none}
+.previewPages.zooming svg text{user-select:none}
+.previewPages.panning,.previewPages.panning *{cursor:grabbing!important}
 .pdf-page svg{display:block;width:100%;height:100%}
 .pdf-page svg text{font-family:LibSans;font-variant-emoji:text;white-space:pre;font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision;user-select:text}
 /* PDF viewers never draw a hairline thinner than one screen pixel; without
    this the 0.3pt grid would look fainter here than in the opened PDF. */
 .pdf-page svg .ln{fill:none;stroke-width:1px;vector-effect:non-scaling-stroke}
 .pdf-page svg .pdfLink{fill:transparent;cursor:pointer}
-.sheetResetRow{width:100%;display:flex;justify-content:center}
+.sheetResetRow{width:100%;position:sticky;left:0;display:flex;justify-content:center}
 .sheetResetBtn{background:#fff;border:1px solid var(--line);color:var(--muted);font-size:11px;padding:5px 12px;border-radius:20px;font-weight:600;margin:0}
 .sheetResetBtn:hover{color:var(--ink);border-color:#b9c4d0}
 .colResizeOverlay{position:absolute;pointer-events:none}
@@ -203,7 +208,9 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
       <div id="analysisCard" class="card hidden">
         <div class="tableBar">
           <b>Worksheets</b><span id="previewInfo"></span>
-          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain. Changes in this table appear in it straight away. You can also drag a column boundary on a page to resize that column.</span></span>
+          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain. Changes in this table appear in it straight away. You can also drag a column boundary on a page to resize that column.<br><br>Zoom: click the preview, then scroll the mouse wheel. Drag to move around. Click again or press Esc to go back to normal scrolling. Ctrl + wheel zooms at any time.</span></span>
+          <span id="zoomHint" class="zoomHint"></span>
+          <button id="zoomReset" type="button" title="Fit the pages to the width of the preview (Shift + Alt + C)">Fit width</button>
           <button id="analysisToggle" type="button" aria-expanded="true" aria-controls="analysisBody"></button>
         </div>
         <div id="analysisBody" class="tablewrap"><table id="analysis"><thead><tr><th>#</th><th style="width:99%">Worksheet</th><th>Rows</th><th>Cols</th><th>Paper</th><th>Orientation</th><th>Font</th><th>Header rows</th><th>Undo</th></tr></thead><tbody></tbody></table></div>
@@ -684,8 +691,6 @@ $("analysisToggle").addEventListener("click",()=>openAnalysisBody($("analysisBod
 let previewJump=null;
 let previewTimer=null;
 function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(renderPreview,120)}
-// On-screen size of a preview page relative to its real paper size.
-const PREVIEW_SCALE=.72;
 // Implements the few jsPDF drawing calls the draw functions use, emitting SVG
 // in the same pt coordinate space. All measuring is delegated to a real jsPDF
 // instance (measurePdf) so nothing here can disagree with the PDF.
@@ -769,7 +774,84 @@ function paintVisible(){
 let paintQueued=false;
 function queuePaint(){if(paintQueued)return;paintQueued=true;requestAnimationFrame(()=>{paintQueued=false;paintVisible()})}
 $("previewPages").addEventListener("scroll",queuePaint);
-window.addEventListener("resize",queuePaint);
+// ---- preview zoom (screen only, never reaches the PDF) ----
+// zoom is relative to "fit width": at 1 the widest page fills the panel.
+const ZOOM_MIN=.25,ZOOM_MAX=6;
+let zoom=1,zoomMode=false;
+function sizePages(pages){
+  const host=$("previewPages"),room=host.clientWidth-16;
+  if(room<=0||!pages.length)return;
+  const scale=room/Math.max(...pages.map(el=>el._sz.w))*zoom;
+  for(const el of pages)el.style.width=el._sz.w*scale+"px";
+}
+function showZoom(){
+  const el=$("zoomHint"),pct=`Zoom ${Math.round(zoom*100)}%`;
+  el.textContent=zoomMode?pct+" \u00b7 scroll to zoom, drag to move, click to stop":pct+" \u00b7 click preview to zoom";
+  el.classList.toggle("on",zoomMode);
+}
+// Resize every page while the point at screen position (cx,cy) stays put.
+function setZoom(z,cx,cy){
+  const host=$("previewPages"),pages=Array.from(host.querySelectorAll(".pdf-page"));
+  zoom=Math.min(ZOOM_MAX,Math.max(ZOOM_MIN,z));
+  showZoom();
+  if(!pages.length)return;
+  const gap=r=>Math.max(r.top-cy,cy-r.bottom,0);
+  let page=pages[0],was=page.getBoundingClientRect();
+  for(const el of pages){const r=el.getBoundingClientRect();if(gap(r)<gap(was)){page=el;was=r}}
+  sizePages(pages);
+  const now=page.getBoundingClientRect(),fx=(cx-was.left)/was.width,fy=(cy-was.top)/was.height;
+  // Outside the page (in the gap between two) the distance is fixed, not scaled.
+  host.scrollTop+=fy<0?now.top-was.top:fy>1?now.bottom-was.bottom:now.top+fy*now.height-cy;
+  host.scrollLeft+=now.left+Math.min(1,Math.max(0,fx))*now.width-Math.min(was.right,Math.max(was.left,cx));
+  queuePaint();
+}
+function fitWidth(){
+  const r=$("previewPages").getBoundingClientRect();
+  setZoom(1,r.left+r.width/2,r.top+r.height/2);
+}
+function setZoomMode(on){zoomMode=on;$("previewPages").classList.toggle("zooming",on);showZoom()}
+$("zoomReset").addEventListener("click",fitWidth);
+// The panel changes width with the window and the menu: keep the pages fitted.
+let hostWidth=0;
+new ResizeObserver(()=>{
+  const host=$("previewPages"),w=host.clientWidth;
+  if(w&&w!==hostWidth){hostWidth=w;const r=host.getBoundingClientRect();setZoom(zoom,r.left+r.width/2,r.top)}
+  queuePaint();
+}).observe($("previewPages"));
+$("previewPages").addEventListener("wheel",e=>{
+  // Shift + wheel stays sideways scrolling.
+  if(e.shiftKey||!(zoomMode||e.ctrlKey))return;
+  e.preventDefault();
+  const px=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);
+  setZoom(zoom*Math.exp(-Math.max(-200,Math.min(200,px))*.0015),e.clientX,e.clientY);
+},{passive:false});
+document.addEventListener("keydown",e=>{
+  if(e.shiftKey&&e.altKey&&!e.ctrlKey&&!e.metaKey&&e.code==="KeyC"){e.preventDefault();fitWidth()}
+  else if(e.key==="Escape"&&zoomMode)setZoomMode(false);
+});
+// A plain click switches zoom mode; a press that moves is a drag (pan in zoom
+// mode, text selection otherwise). Links, buttons and column handles keep
+// their own behaviour.
+let press=null;
+$("previewPages").addEventListener("mousedown",e=>{
+  press=null;
+  const host=$("previewPages"),r=host.getBoundingClientRect();
+  if(e.button||e.target.closest(".colResizeHandle,.sheetResetBtn,.pdfLink"))return;
+  if(e.clientX>=r.left+host.clientWidth||e.clientY>=r.top+host.clientHeight)return; // scroll bars
+  press={x:e.clientX,y:e.clientY,left:host.scrollLeft,top:host.scrollTop,moved:false};
+});
+window.addEventListener("mousemove",e=>{
+  if(!press)return;
+  const dx=e.clientX-press.x,dy=e.clientY-press.y,host=$("previewPages");
+  if(Math.abs(dx)+Math.abs(dy)>4)press.moved=true;
+  if(!press.moved||!zoomMode)return;
+  host.classList.add("panning");
+  host.scrollLeft=press.left-dx;host.scrollTop=press.top-dy;
+});
+window.addEventListener("mouseup",()=>{
+  if(press&&!press.moved)setZoomMode(!zoomMode);
+  press=null;$("previewPages").classList.remove("panning");
+});
 // One drag handle per column boundary, laid over the drawn table. Boundary 0
 // (left edge) resizes the first column; boundary i resizes the column to its
 // left. Handles are screen controls only and never reach the PDF.
@@ -827,7 +909,7 @@ async function renderPreview(){
   const frag=document.createDocumentFragment(),starts=[];
   const pageEl=(sz,no)=>{
     const el=document.createElement("div");el.className="pdf-page";el._sz=sz;el.dataset.pageNumber=String(no);
-    el.style.width=sz.w*PREVIEW_SCALE+"pt";el.style.aspectRatio=sz.w+"/"+sz.h;
+    el.style.aspectRatio=sz.w+"/"+sz.h;
     return el;
   };
   const indexPages=opt.index?indexPageCount(results.filter(x=>!x.empty).length):0;
@@ -849,8 +931,11 @@ async function renderPreview(){
       frag.appendChild(el);no++;
     });
   }
-  host.replaceChildren(frag);
   $("previewCard").classList.remove("hidden");
+  sizePages(Array.from(frag.querySelectorAll(".pdf-page")));
+  const left=host.scrollLeft;
+  host.replaceChildren(frag);
+  host.scrollLeft=left;
   $("previewInfo").textContent=`${starts.length} sheet${starts.length===1?"":"s"} \u00b7 ${no-1} PDF page${no===2?"":"s"}`;
   const jump=previewJump&&starts.find(s=>s.name===previewJump);previewJump=null;
   if(jump&&(!anchor||anchor.sheet!==jump.name))goToPreviewPage(jump.no);
@@ -1235,7 +1320,7 @@ async function generatePdf(){
     alert("Generation failed: "+e.message);
   }finally{btn.disabled=false}
 }
-async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});openAnalysisBody(true);analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
+async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});openAnalysisBody(true);setZoomMode(false);zoom=1;showZoom();$("previewPages").scrollTop=0;analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
 // Column-resize drag: event delegation so it keeps working after renderPreview()
 // replaces #previewPages's children and pages are redrawn mid-drag.
 let colDrag=null;
