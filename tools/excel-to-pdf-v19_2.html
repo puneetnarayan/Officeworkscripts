@@ -718,9 +718,9 @@ function layoutSheet(x,opt,startNo){
 }
 function paintPage(el){
   const s=new SvgSurface(measurePdf,el._sz.w,el._sz.h);
-  if(el._starts){drawVectorIndexPage(s,el._starts);el.innerHTML=s.toSvg();el._painted=true;return}
+  if(el._starts){drawVectorIndexPage(s,el._starts,el._indexPage,el._homeLink);el.innerHTML=s.toSvg();el._painted=true;return}
   const p=el._page,table=drawVectorPage(s,p);
-  if(el._homeLink)addHomeLink(s,p);
+  if(el._homeLink)addHomeLink(s,p.sz.w);
   el.innerHTML=s.toSvg();
   el.appendChild(resizeOverlay(p,table));
   el._painted=true;
@@ -799,8 +799,12 @@ async function renderPreview(){
     el.style.width=sz.w*PREVIEW_SCALE+"pt";el.style.aspectRatio=sz.w+"/"+sz.h;
     return el;
   };
-  if(opt.index){const ix=pageEl(pageSize("A4","portrait"),1);ix._starts=starts;frag.appendChild(ix)}
-  let no=opt.index?2:1;
+  const indexPages=opt.index?indexPageCount(results.filter(x=>!x.empty).length):0;
+  for(let k=0;k<indexPages;k++){
+    const ix=pageEl(pageSize("A4","portrait"),k+1);
+    ix._starts=starts;ix._indexPage=k;ix._homeLink=opt.home;frag.appendChild(ix);
+  }
+  let no=indexPages+1;
   for(const x of results){
     if(x.empty)continue;
     starts.push({name:x.name,no});
@@ -1110,15 +1114,21 @@ function drawVectorPage(pdf,page){
   pdf.setFont(PDF_FONT_FAMILY,"normal");pdf.setFontSize(8.5);pdf.setTextColor(51,51,51);
   pdf.text(footer,margin,footerY,{maxWidth:sz.w-2*margin-95});
   pdf.text("Page "+no,sz.w-margin,footerY,{align:"right"});
-  if(home){
-    pdf.setFillColor(217,105,21);pdf.rect(sz.w-80,5,75,25,"F");
-    pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(9);pdf.setTextColor(255,255,255);
-    pdf.text("HOME",sz.w-80+37.5,20,{align:"center"});
-  }
+  if(home)drawHomeBadge(pdf,sz.w);
   return{x:bodyX,y:tableTop,w:colGeom.total,h:tableBottom-tableTop};
 }
-function addHomeLink(pdf,page){pdf.link(page.sz.w-80,5,75,25,{pageNumber:1,top:0})}
-function drawVectorIndexPage(pdf,starts){
+function drawHomeBadge(pdf,w){
+  pdf.setFillColor(217,105,21);pdf.rect(w-80,5,75,25,"F");
+  pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(9);pdf.setTextColor(255,255,255);
+  pdf.text("HOME",w-80+37.5,20,{align:"center"});
+}
+function addHomeLink(pdf,w){pdf.link(w-80,5,75,25,{pageNumber:1,top:0})}
+// Rows that fit on one A4 index page between its heading and the timestamp.
+const INDEX_ROWS_PER_PAGE=23;
+function indexPageCount(sheetCount){return Math.max(1,Math.ceil(sheetCount/INDEX_ROWS_PER_PAGE))}
+// Draws index page k (0-based). starts always holds every sheet; k picks the
+// slice. Continuation pages also get a HOME badge back to the first one.
+function drawVectorIndexPage(pdf,starts,k,home){
   const margin=54,w=PAPERS.A4[0],h=PAPERS.A4[1];
   pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(24);pdf.setTextColor(0,0,0);
   pdf.text("INDEX",w/2,margin+16,{align:"center"});
@@ -1132,7 +1142,9 @@ function drawVectorIndexPage(pdf,starts){
   ["#","Worksheet","Starts at Page"].forEach((t,i)=>pdf.text(t,colX[i]+7,tableTop+rowH/2+4));
   let y=tableTop+rowH;
   pdf.setFont(PDF_FONT_FAMILY,"normal");
-  starts.forEach((s,i)=>{
+  const from=k*INDEX_ROWS_PER_PAGE,count=indexPageCount(starts.length);
+  starts.slice(from,from+INDEX_ROWS_PER_PAGE).forEach((s,j)=>{
+    const i=from+j;
     pdf.rect(margin,y,innerW,rowH);
     pdf.setTextColor(0,0,0);pdf.text(String(i+1),colX[0]+7,y+rowH/2+4);
     pdf.setTextColor(102,174,232);pdf.text(s.name,colX[1]+7,y+rowH/2+4);pdf.text(String(s.no),colX[2]+7,y+rowH/2+4);
@@ -1140,7 +1152,8 @@ function drawVectorIndexPage(pdf,starts){
     y+=rowH;
   });
   pdf.setFont(PDF_FONT_FAMILY,"normal");pdf.setFontSize(9);pdf.setTextColor(85,85,85);
-  pdf.text("Generated: "+new Date().toLocaleString(),w/2,h-margin+10,{align:"center"});
+  pdf.text("Generated: "+new Date().toLocaleString()+(count>1?`   |   Index page ${k+1} of ${count}`:""),w/2,h-margin+10,{align:"center"});
+  if(home&&k>0){drawHomeBadge(pdf,w);addHomeLink(pdf,w)}
 }
 async function generatePdf(){
   if(!results.length){alert("Select an Excel workbook first.");return}
@@ -1156,23 +1169,28 @@ async function generatePdf(){
       :new jsPDF({orientation:nonEmpty[0].orientation,unit:"pt",format:nonEmpty[0].paper.toLowerCase(),compress:true});
     registerFonts(pdf,fontData);
     status("Generating PDF with v19.2 vector text rendering + worksheet images...");
-    let no=opt.index?2:1,allPages=[],starts=[];
+    const indexPages=opt.index?indexPageCount(nonEmpty.length):0;
+    let no=indexPages+1,allPages=[],starts=[];
     for(const x of nonEmpty){
       starts.push({name:x.name,no});
       const pages=buildVectorSheet(pdf,x,opt,no);
       allPages.push(...pages);
       no+=pages.length;
     }
-    const total=allPages.length+(opt.index?1:0);
+    const total=allPages.length+indexPages;
     let done=0;
-    if(opt.index){drawVectorIndexPage(pdf,starts);done++;$("progress").value=done/total*100}
+    for(let k=0;k<indexPages;k++){
+      if(k>0)pdf.addPage("a4","portrait");
+      drawVectorIndexPage(pdf,starts,k,opt.home);
+      done++;$("progress").value=done/total*100;
+    }
     allPages.forEach((p,i)=>{
       if(opt.index||i>0)pdf.addPage(p.x.paper.toLowerCase(),p.x.orientation);
       pdf.setPage(p.no);
       drawVectorPage(pdf,p);
       done++;$("progress").value=done/total*100;status(`Generating page ${done} of ${total}...`);
     });
-    if(opt.home&&opt.index)for(const p of allPages){pdf.setPage(p.no);addHomeLink(pdf,p)}
+    if(opt.home&&opt.index)for(const p of allPages){pdf.setPage(p.no);addHomeLink(pdf,p.sz.w)}
     let name=$("output").value.trim()||fileObj.name.replace(/\.[^.]+$/i,"")+".pdf";
     if(!/\.pdf$/i.test(name))name+=".pdf";
     pdf.save(name);
