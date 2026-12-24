@@ -20,17 +20,8 @@
      draws only its own right+bottom edge, the table's single top+left
      frame line is drawn once), and more generous cell padding that matches
      how the padding value is actually requested to look (see PDF_PAD_X/Y).
-     The live on-screen preview is completely untouched: still the same
-     html2canvas-free, plain HTML/CSS table it always was. Only the
-     generated PDF's rendering pipeline changed, so generation and
-     preview no longer share one DOM-measurement codepath - see
-     measureRowHeights (preview, DOM-based, unchanged) vs
-     vectorRowHeights/buildVectorSheet (PDF-only, jsPDF text-metric based,
-     new in this version). This also means page breaks in the PDF are
-     computed independently of the live preview's page breaks; they
-     should normally agree closely, but are no longer guaranteed
-     byte-for-byte identical the way a single shared DOM measurement
-     guaranteed in V18.x.
+     (In v19.1 the live preview stayed a separate HTML/CSS table. As of
+     v19.2 it does not - see the preview note at the end of this comment.)
      The "High-fidelity capture" toggle is gone: it existed only to work
      around html2canvas's own text-measurement bugs, and this version
      doesn't use html2canvas for generation at all, so that whole class of
@@ -51,7 +42,14 @@
      specifically, without changing the table's own pagination. A picture
      whose anchor spans a page break is drawn in full on only the page its
      top-left corner is on, not split/clipped across the break the way
-     Excel's own print would - the one accepted limitation here. -->
+     Excel's own print would - the one accepted limitation here.
+     v19.2 preview: the on-screen preview is drawn by the very same
+     functions as the PDF (buildVectorSheet / drawVectorPage /
+     drawVectorIndexPage), pointed at an SvgSurface instead of a jsPDF
+     document. Text is measured by jsPDF and shown in the same embedded
+     font, so page breaks, wrapping, row heights, pictures and page numbers
+     are the PDF's own. Change how a page looks in the draw functions only;
+     never add preview-only page content. -->
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -115,37 +113,21 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .main .card{padding:14px 16px}
 .main h3{margin-top:0}
 #progress{width:100%;height:12px;display:none}
-.previewHost{position:absolute;left:-100000px;top:0;background:#fff}
 .pdf-page{position:relative;background:#fff;overflow:hidden;page-break-after:always}
-.page-body{position:absolute;overflow:hidden}
-.home{position:absolute;right:10px;top:8px;background:#d96915;color:white;padding:4px 10px;border-radius:5px;font:700 9pt Arial;z-index:5;cursor:pointer}
-.footer-left,.footer-right{position:absolute;bottom:9px;font:10pt Arial;color:#333}
-.footer-left{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.footer-right{right:0}
-.sheet-name{font-weight:700;margin-bottom:7px}
-.excel-table{border-collapse:collapse;table-layout:fixed;width:100%;font-family:Arial,Helvetica,sans-serif}
-.excel-table td,.excel-table th{border:0.5px solid #c3cad2;padding:1px 2px;vertical-align:top;line-height:1.05;white-space:normal;overflow-wrap:break-word;word-break:normal;background-clip:padding-box}
-/* .pdfBorders is set on the page element only for the actual PDF-capture
-   pages (buildSheet, when !interactive), never the on-screen preview. Every
-   cssCell()-produced cell already declares its own right+bottom edge only
-   (see cssCell's forPdf branch) - these two rules are the single top+left
-   frame line nobody's right/bottom reaches (declared once, on the table
-   itself, not per-cell) plus a defensive fallback matching that same
-   scheme for any cell content that bypasses cssCell(). Declaring each grid
-   line exactly once, instead of letting border-collapse merge a pair of
-   same-valued declarations from neighbouring cells, sidesteps html2canvas's
-   weak border-collapse support, which was rendering internal lines
-   visibly heavier than the table's single-declaration outer edge. */
-.pdfBorders .excel-table{border-top:0.3px solid #000;border-left:0.3px solid #000}
-.pdfBorders .excel-table td,.pdfBorders .excel-table th{border-top:none;border-left:none;border-right:0.3px solid #000;border-bottom:0.3px solid #000}
-.index-page{position:relative;background:#fff;padding:54pt;font-family:Arial,sans-serif}
-.index-table{border-collapse:collapse;width:100%;margin-top:22pt}.index-table td,.index-table th{border:0.3px solid #000;padding:7pt;text-align:left}.index-table th{background:#eee}
 .small{font-size:12px;color:var(--muted)}
 
-.index-title{text-align:center;margin:0 0 8pt}.index-filename{text-align:center;font-weight:700;font-size:12pt;margin-bottom:12pt}.index-instruction{text-align:center;color:#6aaee8;font-size:9pt;margin-bottom:12pt}.index-table a{color:#66aee8;text-decoration:underline;font-weight:600}.index-timestamp{position:absolute;left:54pt;right:54pt;bottom:24pt;text-align:center;font-size:9pt;color:#555}.previewPages{display:flex;flex-direction:column;gap:18px;align-items:center;max-height:calc(100vh - 220px);overflow:auto;padding:12px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;transform-origin:top center}.previewTag{position:absolute;right:10pt;top:8pt;background:#d9efff;color:#2b75a5;padding:3pt 6pt;border-radius:4pt;font:700 7pt Arial}.previewPages .index-page{zoom:.72}.previewPages .pdf-page:not(.index-page){zoom:.72}
+.previewPages{position:relative;display:flex;flex-direction:column;gap:18px;align-items:center;max-height:calc(100vh - 220px);overflow:auto;padding:12px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;transform-origin:top center}/* never wider than the panel, so A3 landscape is not cut off at the sides */
+.previewPages .pdf-page{max-width:100%}
+.pdf-page svg{display:block;width:100%;height:100%}
+.pdf-page svg text{font-family:LibSans;white-space:pre;font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision;user-select:text}
+/* PDF viewers never draw a hairline thinner than one screen pixel; without
+   this the 0.3pt grid would look fainter here than in the opened PDF. */
+.pdf-page svg .ln{fill:none;stroke-width:1px;vector-effect:non-scaling-stroke}
+.pdf-page svg .pdfLink{fill:transparent;cursor:pointer}
 .sheetResetRow{width:100%;display:flex;justify-content:center}
 .sheetResetBtn{background:#fff;border:1px solid var(--line);color:var(--muted);font-size:11px;padding:5px 12px;border-radius:20px;font-weight:600;margin:0}
 .sheetResetBtn:hover{color:var(--ink);border-color:#b9c4d0}
-.colResizeOverlay{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.colResizeOverlay{position:absolute;pointer-events:none}
 .colResizeHandle{position:absolute;top:0;bottom:0;width:9px;margin-left:-4.5px;cursor:col-resize;pointer-events:auto;z-index:6}
 .colResizeHandle::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:rgba(35,48,71,.18);transition:background .1s}
 .colResizeHandle.edge::after{background:rgba(35,48,71,.35)}
@@ -229,14 +211,13 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
     <div class="main">
       <div id="previewCard" class="card hidden">
         <h3>PDF Preview</h3>
-        <div class="small">Preview updates automatically. Hover a column boundary directly on a page below to drag-resize it - text re-wraps live as you drag, the change applies to every page of that sheet and to the downloaded PDF, and stays put (per sheet) until you reset it or load a new file. Check the second and later pages of a worksheet to verify repeated headers.</div>
+        <div class="small">This is exactly what the downloaded PDF will contain. Hover a column boundary on a page to drag-resize it - text re-wraps live as you drag, the change applies to every page of that sheet and to the downloaded PDF, and stays put (per sheet) until you reset it or load a new file.</div>
         <div id="previewInfo" class="small" style="margin:10px 0"></div>
         <div id="previewPages" class="previewPages"></div>
       </div>
     </div>
   </div>
 </div>
-<div id="renderHost" class="previewHost"></div>
 <script>
 "use strict";
 const { jsPDF } = window.jspdf;
@@ -632,254 +613,8 @@ function choose(ws,d,opt){
   }
   return{paper:"A3",orientation:"landscape",font:opt.pref,scale:1};
 }
-function cssCell(cell,sheetName,row,col,scale,forPdf){const s=getExactStyle(cell,sheetName,row,col),font=s.font||{},fill=s.fill||{},al=s.alignment||{},b=s.border||{},st=[];
-  // CRITICAL COLOUR RULE: only a genuine Excel SOLID pattern may paint a cell background.
-  // Never use bgColor as a fallback. Excel often stores bgColor metadata for non-filled cells.
-  const isSolid=String(fill.patternType||"").toLowerCase()==="solid";
-  if(isSolid){const bg=excelColorToCss(fill.fgColor);if(bg)st.push(`background-color:${bg}!important`)}
-  const fg=excelColorToCss(font.color);if(fg)st.push(`color:${fg}!important`);
-  if(font.bold)st.push("font-weight:bold");if(font.italic)st.push("font-style:italic");if(font.underline)st.push("text-decoration:underline");if(font.sz)st.push(`font-size:${font.sz*(scale||1)}pt`);
-  // V18.0 keeps V17.3's proven PDF-safe Arial rendering. Font-family fidelity can be revisited after the geometry/density test.
-  // (e.g. Calibri, Excel's near-universal default). The live preview always
-  // rendered this correctly - the browser's real layout engine has no
-  // trouble with it - but the downloaded PDF consistently did not, on every
-  // sheet, even though both use the exact same browser and installed
-  // fonts. That points at html2canvas's own separate text-measurement pass
-  // disagreeing with the browser's actual layout for that specific font,
-  // even though it never visibly fails for the live DOM. Two targeted
-  // fixes for the resulting symptom (letterRendering, pre-wrap) did not
-  // resolve it, so instead of continuing to chase that mismatch, every
-  // cell now renders in the same safe, universal font (see .excel-table's
-  // own font-family) that both the browser and html2canvas measure
-  // identically - trading exact font fidelity to Excel for output that's
-  // actually readable.
-  if(al.horizontal){const h=al.horizontal==="centerContinuous"?"center":al.horizontal;st.push(`text-align:${h}`)}if(al.vertical)st.push(`vertical-align:${al.vertical}`);
-  // Always pre-wrap, never plain "normal" wrapping. html2canvas has a
-  // long-documented bug where wrapped white-space:normal text can have the
-  // spaces between words silently dropped when it reconstructs the wrapped
-  // lines for the canvas (the live DOM preview, using the browser's own
-  // wrapping, is unaffected - this only shows up in the captured PDF).
-  // pre-wrap still wraps at the same points but explicitly preserves every
-  // whitespace character, sidestepping that code path entirely.
-  st.push("white-space:normal");st.push("overflow-wrap:break-word");st.push("word-break:normal");st.push("line-height:1.05");
-  // Most real-world sheets never set an explicit border colour (Excel's
-  // default "automatic" black), so almost every grid line fell through to
-  // the fallback below. On screen (forPdf false) this stays the thin, pale
-  // 0.5px/#c3cad2 grid, with every cell declaring all four of its own
-  // sides and border-collapse:collapse merging each shared edge down to
-  // one line - standard, and fine, because real browser layout resolves
-  // that merge correctly.
-  if(forPdf){
-    // The PDF capture path (html2canvas) does NOT reliably do the same
-    // merge: with every cell declaring all four sides (as above), every
-    // INTERNAL grid line is actually two overlapping 0.3px declarations,
-    // one from each neighbouring cell, that are supposed to collapse into
-    // one rendered line. html2canvas's border-collapse support is known to
-    // be weak, and in testing that double declaration consistently
-    // rasterized heavier/darker than the table's own outer edge, which
-    // only ever has ONE declaration (no neighbour on the far side). No
-    // width or colour tweak fixes that - it's a structural doubling, not a
-    // sub-pixel rounding issue. Fixed by declaring each grid line exactly
-    // once, everywhere: every cell draws only its own right+bottom edge
-    // (which is also the next cell's left/top edge - one declaration,
-    // shared), and the lone top+left frame line nobody's right/bottom
-    // reaches is drawn once on the <table> itself (see the .pdfBorders
-    // CSS rule), never per-cell. This also means forPdf no longer depends
-    // on what Excel defined - every cell gets a complete, uniform black
-    // grid, overriding the cell's own border colour, which previously
-    // caused yet another visible inconsistency when a sheet coloured only
-    // some edges (e.g. light column dividers, automatic/black row
-    // dividers).
-    st.push("border-top:none");st.push("border-left:none");
-    st.push("border-right:0.3px solid #000");st.push("border-bottom:0.3px solid #000");
-  }else{
-    ["top","right","bottom","left"].forEach(k=>{if(b[k]?.style&&b[k].style!=="none"){const bc=excelColorToCss(b[k].color)||"#c3cad2";st.push(`border-${k}:0.5px solid ${bc}`)}});
-  }
-  return st.join(";")}
 function mergedMap(ws){const m=new Map(),covered=new Set();for(const rg of ws["!merges"]||[]){const a=typeof rg==="string"?XLSX.utils.decode_range(rg):rg;if(!a)continue;const key=`${a.s.r}:${a.s.c}`;m.set(key,{rs:a.e.r-a.s.r+1,cs:a.e.c-a.s.c+1});for(let r=a.s.r;r<=a.e.r;r++)for(let c=a.s.c;c<=a.e.c;c++)if(r!==a.s.r||c!==a.s.c)covered.add(`${r}:${c}`)}return{m,covered}}
 function visibleCols(ws,d){const out=[];for(let c=d.r.s.c;c<=d.r.e.c;c++){if(colPx(ws,c)>0)out.push(c)}return out}
-// Wraps a rendered table with an invisible full-height overlay carrying one
-// drag handle per column boundary - including the table's own left and
-// right edges, so the first and last columns are resizable too, not just
-// the ones with a boundary on both sides. Handles are positioned by the
-// exact same cumulative colPx proportions as the table's own <col> widths,
-// so a handle always sits exactly on the column line it resizes, at
-// exactly the page's own width, on the page itself (not a separate control
-// that can drift out of sync with it). Each carries a persistent (if
-// subtle) visible line via CSS so the draggable boundaries are visible at
-// rest, not just discoverable by hovering blindly.
-function wrapInteractive(table,ws,visCols){
-  const wrap=document.createElement("div");wrap.style.position="relative";
-  wrap.appendChild(table);
-  const overlay=document.createElement("div");overlay.className="colResizeOverlay";
-  // Boundary 0 = the table's left edge (resizes column 0, growing it as you
-  // drag left, away from the table). Boundary i in 1..n-1 = between column
-  // i-1 and column i (resizes column i-1, growing it as you drag right -
-  // this is the original interior-handle behaviour). Boundary n = the
-  // table's right edge (resizes the last column, growing it as you drag
-  // right, same convention as the interior handles).
-  for(let b=0;b<=visCols.length;b++){
-    const handle=document.createElement("div");
-    handle.className="colResizeHandle"+((b===0||b===visCols.length)?" edge":"");
-    handle.dataset.sheet=ws.__sheetName||"";
-    handle.dataset.col=b===0?visCols[0]:visCols[b-1];
-    handle.dataset.dir=b===0?"left":"right";
-    overlay.appendChild(handle);
-  }
-  wrap.appendChild(overlay);
-  positionHandles(overlay,ws,visCols);
-  return wrap;
-}
-function positionHandles(overlay,ws,visCols){
-  const total=visCols.reduce((s,c)=>s+colPx(ws,c),0)||1;
-  let cum=0;
-  Array.from(overlay.children).forEach((h,idx)=>{
-    if(idx>0)cum+=colPx(ws,visCols[idx-1]);
-    h.style.left=(cum/total*100)+"%";
-  });
-}
-// Live, cheap visual feedback while dragging: patch every rendered <col>'s
-// width (and the resize-handle overlay's positions) for every page of this
-// sheet currently on screen. Table-layout:fixed reacts to a <col> width
-// change with a normal browser reflow, so cell text re-wraps and row
-// heights grow/shrink immediately, with no JS-side re-measurement needed.
-// The debounced schedulePreview() call alongside this is what corrects
-// pagination (which rows land on which page) once the drag settles.
-function updateColgroups(sheetName){
-  const ws=wb.Sheets[sheetName],d=dims(ws);
-  if(!d)return;
-  const visCols=visibleCols(ws,d);
-  const total=visCols.reduce((s,c)=>s+colPx(ws,c),0)||1;
-  document.querySelectorAll(`#previewPages table.excel-table[data-sheet="${CSS.escape(sheetName)}"]`).forEach(table=>{
-    const scale=+table.dataset.scale||1;
-    const tableWidthPt=total*scale*.75;
-    table.style.width=tableWidthPt+"pt";
-    table.style.minWidth=tableWidthPt+"pt";
-    table.style.maxWidth=tableWidthPt+"pt";
-    const cols=table.querySelectorAll(":scope > colgroup > col");
-    visCols.forEach((c,i)=>{
-      if(!cols[i])return;
-      const pct=(colPx(ws,c)/total)*100;
-      cols[i].style.width=pct+"%";
-      cols[i].style.minWidth=pct+"%";
-      cols[i].style.maxWidth=pct+"%";
-    });
-  });
-  document.querySelectorAll(`#previewPages .colResizeOverlay`).forEach(overlay=>{
-    const first=overlay.children[0];
-    if(!first||first.dataset.sheet!==sheetName)return;
-    positionHandles(overlay,ws,visCols);
-  });
-}
-function makeTable(ws,d,start,end,font,scale,visCols,forPdf){
-  // Excel never prints hidden columns; rendering them anyway forces their
-  // text into a near-zero-width cell, which wraps character-by-character
-  // and inflates the whole row's height, pushing other rows off the page.
-  visCols=visCols||visibleCols(ws,d);
-  // Column-width compression previously used CSS zoom to visually shrink an
-  // over-wide table. zoom is a non-standard property, and html2canvas's own
-  // text-measurement pass does not handle it consistently with the
-  // browser's real layout: on at least one real system this produced
-  // exactly the "characters run together" corruption seen only in the
-  // captured PDF, never in the live DOM preview which uses the browser's
-  // actual rendering. Baking the scale into real font size, column width
-  // and row height instead - not a paint-time visual trick - means both
-  // the browser and html2canvas measure the same actual dimensions, with
-  // nothing left to disagree about.
-  const table=document.createElement("table");
-  table.className="excel-table";
-  table.dataset.sheet=ws.__sheetName||"";
-  table.dataset.scale=scale;
-  table.style.fontSize=(font*scale)+"pt";
-  table.style.tableLayout="fixed";
-  table.style.boxSizing="border-box";
-  let cg=document.createElement("colgroup"),total=0,arr=[];
-  visCols.forEach(c=>{const w=colPx(ws,c);arr.push(w);total+=w});
-  total=total||1;
-  // v17.3: establish one immutable width profile for the worksheet.
-  // The table has a fixed physical width, while every <col> uses the exact
-  // Excel-width percentage. This keeps the same column ratio on every page,
-  // regardless of which rows appear first or whether a repeated header is
-  // inserted. Text is still free to wrap inside the fixed columns.
-  const tableWidthPt=total*scale*.75;
-  table.style.width=tableWidthPt+"pt";
-  table.style.minWidth=tableWidthPt+"pt";
-  table.style.maxWidth=tableWidthPt+"pt";
-  arr.forEach(w=>{
-    const col=document.createElement("col");
-    const pct=(w/total)*100;
-    col.style.width=pct+"%";
-    col.style.minWidth=pct+"%";
-    col.style.maxWidth=pct+"%";
-    cg.appendChild(col);
-  });
-  table.appendChild(cg);
-  const mm=mergedMap(ws),visSet=new Set(visCols);
-  for(let r=start;r<=end;r++){
-    const tr=document.createElement("tr");tr.style.minHeight=Math.max(4*scale,0.01)+"pt";
-    for(const c of visCols){
-      if(mm.covered.has(`${r}:${c}`))continue;
-      const td=document.createElement("td"),cell=ws[XLSX.utils.encode_cell({r,c})];
-      const cellText=cell?(cell.w??cell.v??""):"";
-      td.innerHTML=esc(cellText).replace(/\r?\n/g,"<br>");
-      td.style.cssText=cssCell(cell,ws.__sheetName||"",r,c,scale,forPdf);
-      const z=mm.m.get(`${r}:${c}`);
-      if(z){td.rowSpan=z.rs;let cs=0;for(let cc=c;cc<c+z.cs;cc++)if(visSet.has(cc))cs++;td.colSpan=Math.max(1,cs)}
-      tr.appendChild(td)
-    }
-    table.appendChild(tr)
-  }
-  return table
-}
-function measureRowHeights(ws,d,font,scale,bodyWidthPt,visCols){
-  const host=$("renderHost");
-  const wrapper=document.createElement("div");
-  wrapper.style.cssText=`position:absolute;left:0;top:0;width:${bodyWidthPt}pt;visibility:hidden;contain:layout style`;
-  const table=makeTable(ws,d,d.r.s.r,d.r.e.r,font,scale,visCols);
-  wrapper.appendChild(table);
-  host.appendChild(wrapper);
-  // Measure exactly the same DOM/table geometry used by the final page.
-  // getBoundingClientRect() is in CSS px; convert once to PDF pt.
-  const heights=Array.from(table.querySelectorAll(":scope > tbody > tr, :scope > tr"))
-    .map(tr=>tr.getBoundingClientRect().height*0.75 + 0.75);
-  host.removeChild(wrapper);
-  return heights;
-}
-function pageDiv(sz,margin,footer,pageNo,home){
-  const page=document.createElement("div");
-  page.className="pdf-page";
-  page.style.width=sz.w+"pt";
-  page.style.height=sz.h+"pt";
-  page.style.overflow="hidden";
-  page.style.boxSizing="border-box";
-  const body=document.createElement("div");
-  body.className="page-body";
-  body.style.left=margin+"pt";
-  body.style.top=margin+"pt";
-  body.style.width=(sz.w-2*margin)+"pt";
-  body.style.height=(sz.h-2*margin-32)+"pt";
-  body.style.boxSizing="border-box";
-  body.style.overflow="hidden";
-  page.appendChild(body);const fl=document.createElement("div");fl.className="footer-left";fl.style.left=margin+"pt";fl.style.width=(sz.w-2*margin-95)+"pt";fl.textContent=footer;page.appendChild(fl);const fr=document.createElement("div");fr.className="footer-right";fr.style.right=margin+"pt";fr.textContent="Page "+pageNo;page.appendChild(fr);if(home){const h=document.createElement("div");h.className="home";h.textContent="HOME";page.appendChild(h)}return{page,body}}
-function buildSheet(x,opt,startNo,interactive){const ws=wb.Sheets[x.name],d=dims(ws);if(!d)return[];const sz=pageSize(x.paper,x.orientation),titleH=Math.max(18,(x.font+2)*1.35)+7,bodyWidthPt=sz.w-2*opt.margin,usable=sz.h-2*opt.margin-32-titleH-3;
-  // V18.0: fit the complete locked worksheet width to one printable page width.
-  // Columns remain in exactly the V17.3 proportions; only the whole worksheet scales.
-  const scale=Math.min(1,bodyWidthPt/(widthPx(ws,d)*.75));
-  // Excel's stored row height can be stale relative to actual wrapped content
-  // (e.g. text edited after the row was last auto-fit, or our column widths
-  // differ slightly from Excel's own). Pagination must use each row's real
-  // rendered height, or rows that wrap taller than expected silently get
-  // clipped off the bottom of the fixed-height page body.
-  const visCols=visibleCols(ws,d);
-  const rowHeights=measureRowHeights(ws,d,x.font,scale,bodyWidthPt,visCols);
-  const hpt=r=>rowHeights[r-d.r.s.r]??Math.max(14,rowPt(ws,r)*.75);
-  // interactive=false (used for the actual PDF capture) skips the resize-handle
-  // overlay entirely - it's live-preview-only UI chrome, never meant to be
-  // part of the document, and keeping the captured page's DOM identical to
-  // a plain table avoids handing html2canvas anything unusual to trip over.
-  const place=interactive?(el)=>wrapInteractive(el,ws,visCols):(el)=>el;
-  const headerRange=getHeaderRange(x,d);let cur=d.r.s.r,end=d.r.e.r,no=startNo,first=true,out=[],pageIdxInSheet=0;while(cur<=end){let used=0;if(!first&&headerRange){for(let r=headerRange.start;r<=headerRange.end;r++)used+=hpt(r)}const a=cur;while(cur<=end){const h=hpt(cur);if(used+h>usable&&cur>a)break;used+=h;cur++}const footer=(opt.showFilename?fileObj.name+" / ":"")+x.name,pg=pageDiv(sz,opt.margin,footer,no,opt.home);const forPdf=!interactive;if(forPdf)pg.page.classList.add("pdfBorders");const title=document.createElement("div");title.className="sheet-name";title.style.fontSize=Math.max(10,x.font+2)+"pt";title.textContent=x.name;pg.body.appendChild(title);if(!first&&headerRange){const headerTable=makeTable(ws,d,headerRange.start,headerRange.end,x.font,scale,visCols,forPdf);pg.body.appendChild(place(headerTable))}const dataTable=makeTable(ws,d,a,cur-1,x.font,scale,visCols,forPdf);pg.body.appendChild(place(dataTable));out.push({el:pg.page,x,no,sheet:x.name,sz,repeat:!first&&!!headerRange,pageIdxInSheet});no++;first=false;pageIdxInSheet++}return out}
-function createIndexPage(starts,opt,totalPages){const ix=document.createElement("div");ix.className="index-page pdf-page";ix.style.width=PAPERS.A4[0]+"pt";ix.style.height=PAPERS.A4[1]+"pt";const title=document.createElement("h1");title.textContent="INDEX";title.className="index-title";ix.appendChild(title);const fn=document.createElement("div");fn.className="index-filename";fn.textContent=fileObj.name;ix.appendChild(fn);const instr=document.createElement("div");instr.className="index-instruction";instr.textContent="Click the light blue hyperlinks to navigate to the relevant page. Press the HOME button to return to the Index page.";ix.appendChild(instr);const t=document.createElement("table");t.className="index-table";t.innerHTML="<tr><th>#</th><th>Worksheet</th><th>Starts at Page</th></tr>";starts.forEach((s,i)=>{const r=document.createElement("tr");r.innerHTML=`<td>${i+1}</td><td><a href="#">${esc(s.name)}</a></td><td><a href="#">${s.no}</a></td>`;r.dataset.page=s.no;t.appendChild(r)});ix.appendChild(t);const ts=document.createElement("div");ts.className="index-timestamp";ts.textContent="Generated: "+new Date().toLocaleString();ix.appendChild(ts);return ix}
 function parseHeaderRange(value,d){
   const raw=String(value??"").trim();
   if(!d||!raw)return null;
@@ -919,60 +654,176 @@ $("analysisToggle").addEventListener("click",()=>{
 });
 let previewTimer=null;
 function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(renderPreview,120)}
-function renderPreview(){
-  if(!wb||!results.length)return;
-  const opt=getOpt(),host=$("previewPages");
-
-  // Preserve the viewport's scroll position across a rebuild (this fires on
-  // every column-resize settle) by anchoring to whichever page is nearest
-  // the top of the current view, then restoring that same page + relative
-  // offset once the new DOM is built. Without this, every re-render (e.g.
-  // mid-drag) yanks the view back to the very top / the Index page.
-  let anchor=null;
-  for(const child of Array.from(host.children)){
-    if(child.dataset&&child.dataset.sheet&&child.offsetTop<=host.scrollTop+4){
-      anchor={sheet:child.dataset.sheet,pageIdx:child.dataset.pageIdx,offset:host.scrollTop-child.offsetTop};
-    }
+// On-screen size of a preview page relative to its real paper size.
+const PREVIEW_SCALE=.72;
+// Implements the few jsPDF drawing calls the draw functions use, emitting SVG
+// in the same pt coordinate space. All measuring is delegated to a real jsPDF
+// instance (measurePdf) so nothing here can disagree with the PDF.
+class SvgSurface{
+  constructor(measure,w,h){this.m=measure;this.w=w;this.h=h;this.out=[];this.style="normal";this.size=10;this.fill=this.stroke=this.color="#000"}
+  rgb(r,g,b){return`rgb(${r},${g},${b})`}
+  n(v){return Math.round(v*1000)/1000}
+  setFont(f,style){this.style=style||"normal"}
+  setFontSize(n){this.size=n}
+  setTextColor(r,g,b){this.color=this.rgb(r,g,b)}
+  setDrawColor(r,g,b){this.stroke=this.rgb(r,g,b)}
+  setFillColor(r,g,b){this.fill=this.rgb(r,g,b)}
+  setLineWidth(){}
+  syncFont(){this.m.setFont(PDF_FONT_FAMILY,this.style);this.m.setFontSize(this.size)}
+  splitTextToSize(t,w){this.syncFont();return this.m.splitTextToSize(t,w)}
+  line(x1,y1,x2,y2){const n=this.n;this.out.push(`<path class="ln" stroke="${this.stroke}" d="M${n(x1)} ${n(y1)}L${n(x2)} ${n(y2)}"/>`)}
+  rect(x,y,w,h,mode){
+    const n=this.n,box=`x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"`;
+    this.out.push(mode==="F"?`<rect ${box} fill="${this.fill}"/>`:`<rect class="ln" ${box} stroke="${this.stroke}"/>`);
   }
-
-  const renderHost=$("renderHost");renderHost.innerHTML="";
-  let no=opt.index?2:1,starts=[],all=[];
-  const displayFrag=document.createDocumentFragment();
+  text(t,x,y,opt={}){
+    this.syncFont();
+    const meta=this.m.internal.getFont().metadata,n=this.n;
+    const lines=opt.maxWidth?this.m.splitTextToSize(t,opt.maxWidth):[String(t)];
+    lines.forEach((ln,i)=>{
+      const w=opt.align==="right"||opt.align==="center"?this.m.getTextWidth(ln):0;
+      const tx=opt.align==="right"?x-w:opt.align==="center"?x-w/2:x;
+      // jsPDF stops a line at the first character the embedded font has no
+      // glyph for. Show the same thing, or the preview would hide the loss.
+      let k=0;while(k<ln.length&&meta.characterToGlyph(ln.charCodeAt(k)))k++;
+      const shown=ln.slice(0,k);
+      if(!shown.trim())return;
+      const st=(this.style.includes("bold")?' font-weight="700"':"")+(this.style.includes("italic")?' font-style="italic"':"");
+      this.out.push(`<text x="${n(tx)}" y="${n(y+i*this.size*this.m.getLineHeightFactor())}" font-size="${n(this.size)}" fill="${this.color}"${st}>${esc(shown)}</text>`);
+    });
+  }
+  addImage(src,fmt,x,y,w,h){const n=this.n;this.out.push(`<image href="${esc(src)}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="none"/>`)}
+  link(x,y,w,h,opt){const n=this.n;this.out.push(`<rect class="pdfLink" data-target="${opt.pageNumber}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/>`)}
+  toSvg(){return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${this.w} ${this.h}">${this.out.join("")}</svg>`}
+}
+let measurePdf=null;
+async function ensurePreviewFonts(){
+  if(measurePdf)return measurePdf;
+  const data=await ensureFonts();
+  await Promise.all([["regular","400","normal"],["bold","700","normal"],["italic","400","italic"],["bolditalic","700","italic"]].map(async([k,weight,style])=>{
+    document.fonts.add(await new FontFace("LibSans",`url(data:font/ttf;base64,${data[k]})`,{weight,style}).load());
+  }));
+  const pdf=new jsPDF({unit:"pt",format:"a4"});
+  registerFonts(pdf,data);
+  return measurePdf=pdf;
+}
+// Laying out a big sheet is the slow part, and most changes touch one sheet.
+const LAYOUT_CACHE=new Map();
+function layoutSheet(x,opt,startNo){
+  const widths=Array.from(COL_OVERRIDES).filter(([k])=>k.startsWith(x.name+"!"));
+  const key=JSON.stringify([x.paper,x.orientation,x.font,x.headers,x.headerRange,opt.margin,opt.showFilename,opt.home,widths]);
+  let hit=LAYOUT_CACHE.get(x.name);
+  if(!hit||hit.key!==key){hit={key,pages:buildVectorSheet(measurePdf,x,opt,startNo)};LAYOUT_CACHE.set(x.name,hit)}
+  return hit.pages.map((p,i)=>({...p,no:startNo+i}));
+}
+function paintPage(el){
+  const s=new SvgSurface(measurePdf,el._sz.w,el._sz.h);
+  if(el._starts){drawVectorIndexPage(s,el._starts);el.innerHTML=s.toSvg();el._painted=true;return}
+  const p=el._page,table=drawVectorPage(s,p);
+  if(el._homeLink)addHomeLink(s,p);
+  el.innerHTML=s.toSvg();
+  el.appendChild(resizeOverlay(p,table));
+  el._painted=true;
+}
+// Only pages near the viewport are drawn; the rest are correctly-sized blanks
+// until scrolled to, so a workbook with hundreds of pages stays responsive.
+function paintVisible(){
+  const box=$("previewPages").getBoundingClientRect(),slack=900;
+  for(const el of $("previewPages").querySelectorAll(".pdf-page")){
+    if(el._painted)continue;
+    const r=el.getBoundingClientRect();
+    if(r.bottom>box.top-slack&&r.top<box.bottom+slack)paintPage(el);
+  }
+}
+let paintQueued=false;
+function queuePaint(){if(paintQueued)return;paintQueued=true;requestAnimationFrame(()=>{paintQueued=false;paintVisible()})}
+$("previewPages").addEventListener("scroll",queuePaint);
+window.addEventListener("resize",queuePaint);
+// One drag handle per column boundary, laid over the drawn table. Boundary 0
+// (left edge) resizes the first column; boundary i resizes the column to its
+// left. Handles are screen controls only and never reach the PDF.
+function resizeOverlay(p,table){
+  const overlay=document.createElement("div");overlay.className="colResizeOverlay";
+  const pctX=v=>v/p.sz.w*100+"%",pctY=v=>v/p.sz.h*100+"%";
+  overlay.style.left=pctX(table.x);overlay.style.width=pctX(table.w);
+  overlay.style.top=pctY(table.y);overlay.style.height=pctY(table.h);
+  const total=p.visCols.reduce((n,c)=>n+colPx(p.ws,c),0)||1;
+  let cum=0;
+  for(let b=0;b<=p.visCols.length;b++){
+    if(b>0)cum+=colPx(p.ws,p.visCols[b-1]);
+    const h=document.createElement("div");
+    h.className="colResizeHandle"+((b===0||b===p.visCols.length)?" edge":"");
+    h.dataset.sheet=p.title;
+    h.dataset.col=b===0?p.visCols[0]:p.visCols[b-1];
+    h.dataset.dir=b===0?"left":"right";
+    h.style.left=(cum/total*100)+"%";
+    if(colDrag&&colDrag.sheetName===p.title&&colDrag.col===+h.dataset.col&&colDrag.dir===h.dataset.dir)h.classList.add("active");
+    overlay.appendChild(h);
+  }
+  return overlay;
+}
+// While dragging: re-lay-out just this sheet and redraw its on-screen pages.
+// If the page count changes, the debounced renderPreview() settles it.
+let liveQueued=false;
+function redrawSheetLive(sheetName){
+  if(liveQueued)return;liveQueued=true;
+  requestAnimationFrame(()=>{
+    liveQueued=false;
+    const x=results.find(r=>r.name===sheetName);
+    const els=Array.from($("previewPages").querySelectorAll(".pdf-page")).filter(e=>e.dataset.sheet===sheetName);
+    if(!x||!els.length)return;
+    const pages=layoutSheet(x,getOpt(),+els[0].dataset.pageNumber);
+    els.forEach((el,i)=>{if(pages[i]){el._page=pages[i];el._painted=false}});
+    paintVisible();
+  });
+}
+function goToPreviewPage(no){
+  const host=$("previewPages"),el=host.querySelector(`[data-page-number="${no}"]`);
+  if(el)host.scrollTop=el.offsetTop-12;
+}
+async function renderPreview(){
+  if(!wb||!results.length)return;
+  const book=wb;
+  try{await ensurePreviewFonts()}
+  catch(e){console.error(e);status("Preview unavailable: "+e.message);return}
+  if(wb!==book)return;
+  const opt=getOpt(),host=$("previewPages");
+  // Keep the reader's place across a rebuild: remember the page at the top of
+  // the view and return to the same spot on it.
+  let anchor=null;
+  for(const child of host.children)if(child.dataset.sheet&&child.offsetTop<=host.scrollTop+4)
+    anchor={sheet:child.dataset.sheet,pageIdx:child.dataset.pageIdx,offset:host.scrollTop-child.offsetTop};
+  const frag=document.createDocumentFragment(),starts=[];
+  const pageEl=(sz,no)=>{
+    const el=document.createElement("div");el.className="pdf-page";el._sz=sz;el.dataset.pageNumber=String(no);
+    el.style.width=sz.w*PREVIEW_SCALE+"pt";el.style.aspectRatio=sz.w+"/"+sz.h;
+    return el;
+  };
+  if(opt.index){const ix=pageEl(pageSize("A4","portrait"),1);ix._starts=starts;frag.appendChild(ix)}
+  let no=opt.index?2:1;
   for(const x of results){
     if(x.empty)continue;
     starts.push({name:x.name,no});
-    const resetRow=document.createElement("div");resetRow.className="sheetResetRow";resetRow.dataset.sheet=x.name;
-    const resetBtn=document.createElement("button");resetBtn.type="button";resetBtn.className="sheetResetBtn";resetBtn.textContent=`Reset "${x.name}" columns to Excel widths`;resetBtn.dataset.sheet=x.name;
-    resetRow.appendChild(resetBtn);
-    displayFrag.appendChild(resetRow);
-    const pages=buildSheet(x,opt,no,true);
-    pages.forEach(p=>{
-      p.el.dataset.sheet=x.name;p.el.dataset.pageIdx=String(p.pageIdxInSheet);p.el.dataset.pageNumber=String(p.no);
-      displayFrag.appendChild(p.el.cloneNode(true));
-      renderHost.appendChild(p.el);
+    const row=document.createElement("div");row.className="sheetResetRow";row.dataset.sheet=x.name;
+    const btn=document.createElement("button");btn.type="button";btn.className="sheetResetBtn";btn.textContent=`Reset "${x.name}" columns to Excel widths`;btn.dataset.sheet=x.name;
+    row.appendChild(btn);frag.appendChild(row);
+    layoutSheet(x,opt,no).forEach((p,i)=>{
+      const el=pageEl(p.sz,p.no);
+      el._page=p;el._homeLink=opt.home&&opt.index;
+      el.dataset.sheet=x.name;el.dataset.pageIdx=String(i);
+      frag.appendChild(el);no++;
     });
-    all.push(...pages);
-    no+=pages.length;
   }
-  host.innerHTML="";
-  if(opt.index){
-    const ix=createIndexPage(starts,opt,all.length);
-    ix.dataset.pageNumber="1";
-    host.appendChild(ix.cloneNode(true));
-    renderHost.appendChild(ix);
-  }
-  host.appendChild(displayFrag);
-
+  host.replaceChildren(frag);
   $("previewCard").classList.remove("hidden");
-  $("previewInfo").textContent=`${all.length+(opt.index?1:0)} PDF page(s) in preview. Pages marked “HEADER REPEAT” show repeated header rows.`;
-  host.querySelectorAll(".pdf-page").forEach((p,i)=>{const r=p.querySelector(".sheet-name");if(r&&i>0){const tag=document.createElement("div");tag.className="previewTag";tag.textContent="PDF PAGE PREVIEW";p.appendChild(tag)}});
-
+  $("previewInfo").textContent=`${no-1} PDF page(s). This preview is drawn by the same code as the downloaded PDF.`;
   if(anchor){
-    const match=Array.from(host.children).find(c=>c.dataset&&c.dataset.sheet===anchor.sheet&&c.dataset.pageIdx===anchor.pageIdx);
+    const match=Array.from(host.children).find(c=>c.dataset.sheet===anchor.sheet&&c.dataset.pageIdx===anchor.pageIdx);
     if(match)host.scrollTop=match.offsetTop+anchor.offset;
   }
+  paintVisible();
 }
-// ---- v19.1 vector PDF generation (preview above this point is untouched) ----
+// ---- vector page layout + drawing, shared by the PDF and the live preview ----
 function arrayBufferToBase64(buf){
   let binary="";const bytes=new Uint8Array(buf);const chunk=0x8000;
   for(let i=0;i<bytes.length;i+=chunk)binary+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));
@@ -998,9 +849,7 @@ function registerFonts(pdf,fontData){
 }
 function fontStyleFor(font){return(font?.bold&&font?.italic)?"bolditalic":font?.bold?"bold":font?.italic?"italic":"normal"}
 function hexToRgb(hex){if(!hex)return null;const h=String(hex).replace("#","");if(h.length!==6)return null;return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}
-// Wraps exactly like cssCell's forPdf path always did: every cell wraps
-// (there is no "overflow into the next cell" mode here, matching the
-// behaviour the live preview and every earlier PDF version already had).
+// Every cell wraps; there is no Excel-style overflow into the next cell.
 function wrapCellText(pdf,text,fontSize,style,maxWidthPt){
   pdf.setFont(PDF_FONT_FAMILY,style);pdf.setFontSize(fontSize);
   const w=Math.max(0.01,maxWidthPt);
@@ -1013,11 +862,8 @@ function wrapCellText(pdf,text,fontSize,style,maxWidthPt){
   }
   return lines;
 }
-// Per-row heights for the PDF path, computed from real vector text metrics
-// (jsPDF.splitTextToSize with the embedded font) instead of DOM layout -
-// mirrors measureRowHeights's role/output (one height per row, d.r.s.r..d.r.e.r)
-// but independent of it; the two no longer share one measurement, see the
-// v19.1 header comment. A merge spanning multiple rows only inflates the
+// Per-row heights from real vector text metrics (jsPDF.splitTextToSize with
+// the embedded font), one per row d.r.s.r..d.r.e.r. A merge spanning multiple rows only inflates the
 // LAST spanned row (an approximation of HTML rowSpan's natural auto-grow,
 // not an exact match for every possible layout).
 function vectorRowHeights(pdf,ws,d,font,scale,visCols){
@@ -1243,9 +1089,10 @@ function drawVectorPage(pdf,page){
   pdf.text(title,bodyX,bodyY+titleFontPt*0.85);
   const titleH=Math.max(18,(page.font+2)*1.35)+7;
   let y=bodyY+titleH;
+  const tableTop=y;
   if(headerRange)y=drawTableBlock(pdf,ws,d,headerRange.start,headerRange.end,scale,visCols,rowHeightsAll,rowBaseR,colGeom,bodyX,y);
   const dataTableOriginY=y;
-  drawTableBlock(pdf,ws,d,dataStart,dataEnd,scale,visCols,rowHeightsAll,rowBaseR,colGeom,bodyX,y);
+  const tableBottom=drawTableBlock(pdf,ws,d,dataStart,dataEnd,scale,visCols,rowHeightsAll,rowBaseR,colGeom,bodyX,y);
   drawPageImages(pdf,page,colGeom,bodyX,dataTableOriginY);
   // The footer used to sit at a fixed sz.h-9 (9pt from the absolute page
   // edge) regardless of the page's own margin - comfortably visible in a PDF
@@ -1262,7 +1109,9 @@ function drawVectorPage(pdf,page){
     pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(9);pdf.setTextColor(255,255,255);
     pdf.text("HOME",sz.w-80+37.5,20,{align:"center"});
   }
+  return{x:bodyX,y:tableTop,w:colGeom.total,h:tableBottom-tableTop};
 }
+function addHomeLink(pdf,page){pdf.link(page.sz.w-80,5,75,25,{pageNumber:1,top:0})}
 function drawVectorIndexPage(pdf,starts){
   const margin=54,w=PAPERS.A4[0],h=PAPERS.A4[1];
   pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(24);pdf.setTextColor(0,0,0);
@@ -1308,7 +1157,7 @@ async function generatePdf(){
       allPages.push(...pages);
       no+=pages.length;
     }
-    const total=allPages.length+(opt.index?1:0),indexPage=1;
+    const total=allPages.length+(opt.index?1:0);
     let done=0;
     if(opt.index){drawVectorIndexPage(pdf,starts);done++;$("progress").value=done/total*100}
     allPages.forEach((p,i)=>{
@@ -1317,7 +1166,7 @@ async function generatePdf(){
       drawVectorPage(pdf,p);
       done++;$("progress").value=done/total*100;status(`Generating page ${done} of ${total}...`);
     });
-    if(opt.home&&opt.index)for(const p of allPages){pdf.setPage(p.no);pdf.link(p.sz.w-80,5,75,25,{pageNumber:indexPage,top:0})}
+    if(opt.home&&opt.index)for(const p of allPages){pdf.setPage(p.no);addHomeLink(pdf,p)}
     let name=$("output").value.trim()||fileObj.name.replace(/\.[^.]+$/i,"")+".pdf";
     if(!/\.pdf$/i.test(name))name+=".pdf";
     pdf.save(name);
@@ -1329,11 +1178,9 @@ async function generatePdf(){
     alert("Generation failed: "+e.message);
   }finally{btn.disabled=false}
 }
-async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
+async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
 // Column-resize drag: event delegation so it keeps working after renderPreview()
-// replaces #previewPages's children (and clones them into the live preview).
-// The handle sits directly on the rendered page (see wrapInteractive), so it
-// is always exactly page-width and exactly on the column line it resizes.
+// replaces #previewPages's children and pages are redrawn mid-drag.
 let colDrag=null;
 $("previewPages").addEventListener("mousedown",e=>{
   const handle=e.target.closest(".colResizeHandle");
@@ -1344,12 +1191,8 @@ $("previewPages").addEventListener("mousedown",e=>{
   if(!ws||!d)return;
   const visCols=visibleCols(ws,d);
   const total=visCols.reduce((s,c)=>s+colPx(ws,c),0)||1;
-  const wrap=handle.parentElement.parentElement;
-  const table=wrap.querySelector("table.excel-table");
-  // Measure the actual on-screen rendered width right now - this already
-  // accounts for any zoom/scale in effect, so the drag-to-width conversion
-  // below is correct regardless of how compressed this sheet's page is.
-  const renderedWidth=table.getBoundingClientRect().width;
+  // Measured on screen, so page scaling and browser zoom are already included.
+  const renderedWidth=handle.parentElement.getBoundingClientRect().width;
   colDrag={sheetName,col,dir,startColPx:colPx(ws,col),startX:e.clientX,pxPerUnit:renderedWidth/total};
   handle.classList.add("active");
   document.body.style.cursor="col-resize";
@@ -1364,7 +1207,7 @@ window.addEventListener("mousemove",e=>{
   const deltaPx=colDrag.dir==="left"?-rawDelta:rawDelta;
   const newColPx=Math.max(15,Math.round(colDrag.startColPx+deltaPx/colDrag.pxPerUnit));
   COL_OVERRIDES.set(colDrag.sheetName+"!"+colDrag.col,newColPx);
-  updateColgroups(colDrag.sheetName);
+  redrawSheetLive(colDrag.sheetName);
   schedulePreview();
 });
 window.addEventListener("mouseup",()=>{
@@ -1382,38 +1225,9 @@ $("previewPages").addEventListener("click",e=>{
     schedulePreview();
     return;
   }
-  // The index page's hyperlinks and every page's HOME badge are real
-  // pdf.link() jumps in the actual downloaded PDF (see generatePdf), but in
-  // the live preview they were just static text/an <a href="#"> - visually
-  // identical, but clicking did nothing. Each page element carries its own
-  // absolute PDF page number (data-page-number, set in renderPreview), so a
-  // click here just needs to scroll that page into view within the same
-  // preview panel - no separate "page" concept to navigate to, it's one
-  // continuous scrollable list.
-  // Not scrollIntoView(): these pages have CSS zoom applied directly on
-  // each .pdf-page (for the compact preview), which the anchor-preservation
-  // logic above this listener already works around the same way - set
-  // scrollTop to the target's own offsetTop directly, rather than asking
-  // the browser to compute "into view", which lands well short of the
-  // actual page here.
-  const link=e.target.closest(".index-table a");
-  if(link){
-    e.preventDefault();
-    const row=link.closest("tr[data-page]");
-    const target=row&&$("previewPages").querySelector(`[data-page-number="${row.dataset.page}"]`);
-    // Deferred to a fresh task: href="#" on a real <a> still triggers the
-    // browser's own same-page-anchor scroll as part of its default action,
-    // which preventDefault should suppress but empirically still lands
-    // afterwards here and overrides an immediate assignment. Setting it one
-    // task later makes this the last word regardless of that ordering.
-    if(target)setTimeout(()=>{$("previewPages").scrollTop=target.offsetTop},0);
-    return;
-  }
-  const home=e.target.closest(".home");
-  if(home){
-    const target=$("previewPages").querySelector('[data-page-number="1"]');
-    if(target)setTimeout(()=>{$("previewPages").scrollTop=target.offsetTop},0);
-  }
+  // Index rows and HOME badges: the same link areas pdf.link() creates.
+  const link=e.target.closest(".pdfLink");
+  if(link)goToPreviewPage(link.dataset.target);
 });
 // File input + drag/drop. Keep this deliberately identical to the proven V17.3
 // interaction model; only add document-level protection against browser navigation.
