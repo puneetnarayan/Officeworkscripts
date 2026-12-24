@@ -81,13 +81,15 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .tableBar .zoomHint.on{color:var(--accent);font-weight:600}
 .tableBar button{margin:0;white-space:nowrap;padding:4px 12px;font-size:12px;background:#eef4fa;color:var(--ink);border:1px solid var(--line)}
 .tableBar button:hover{background:#e4edf6}
-.tablewrap{margin-top:6px;max-height:206px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.tablewrap{position:relative;margin-top:6px;max-height:206px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 #analysis{border-collapse:separate;border-spacing:0;width:100%}
 #analysis th,#analysis td{border:0 solid var(--line);border-width:0 1px 1px 0;padding:3px 8px;font-size:12.5px;text-align:left}
 #analysis th{background:#f2f5f8;position:sticky;top:0;z-index:2;padding:5px 8px;font-size:12px;white-space:nowrap}
 #analysis select,#analysis input{padding:3px 6px;font-size:12.5px}
 #analysis tr>:last-child{border-right:0;width:88px}#analysis tbody tr:last-child td{border-bottom:0}
-#analysis tr.changed td{background:#fff1e4}
+/* the sheet on view in the preview; an edited row has an orange edge instead */
+#analysis tr.current td{background:#ffe0c2}
+#analysis tr.changed td:first-child{box-shadow:inset 4px 0 0 var(--accent)}
 #analysis .undo{visibility:hidden;margin:0;padding:3px 10px;font-size:11.5px;background:#e9eef4;border-radius:6px;white-space:nowrap}
 #analysis tr.changed .undo{visibility:visible}
 
@@ -684,6 +686,8 @@ function openAnalysisBody(open){
   $("analysisToggle").innerHTML=open?"&#9650; Hide table":"&#9660; Show table";
   $("analysisToggle").setAttribute("aria-expanded",String(open));
   $("analysisBody").classList.toggle("hidden",!open);
+  const row=$("analysis").querySelector("tr.current");
+  if(open&&row)showRow(row);
   queuePaint();
 }
 $("analysisToggle").addEventListener("click",()=>openAnalysisBody($("analysisBody").classList.contains("hidden")));
@@ -771,8 +775,31 @@ function paintVisible(){
     if(r.bottom>box.top-slack&&r.top<box.bottom+slack)paintPage(el);
   }
 }
+// Highlight the table row of the sheet on view: the page showing the largest
+// share of itself (or of the panel, if taller), the upper one on a tie.
+function markCurrentSheet(){
+  const box=$("previewPages").getBoundingClientRect();
+  let best=null,most=.01;
+  for(const el of $("previewPages").querySelectorAll(".pdf-page")){
+    const r=el.getBoundingClientRect();
+    if(r.top>=box.bottom)break;
+    const share=(Math.min(r.bottom,box.bottom)-Math.max(r.top,box.top))/Math.min(r.height,box.height);
+    if(share>most+.01){most=share;best=el}
+  }
+  const x=best&&results.find(x=>x.name===best.dataset.sheet);
+  const row=x?$("analysis").tBodies[0].rows[x.i]:null,old=$("analysis").querySelector("tr.current");
+  if(row===old)return;
+  if(old)old.classList.remove("current");
+  if(row){row.classList.add("current");showRow(row)}
+}
+// Scroll only the table, and only as far as needed, to bring a row into view.
+function showRow(row){
+  const wrap=$("analysisBody"),head=$("analysis").tHead.offsetHeight;
+  if(row.offsetTop-head<wrap.scrollTop)wrap.scrollTop=row.offsetTop-head;
+  else if(row.offsetTop+row.offsetHeight>wrap.scrollTop+wrap.clientHeight)wrap.scrollTop=row.offsetTop+row.offsetHeight-wrap.clientHeight;
+}
 let paintQueued=false;
-function queuePaint(){if(paintQueued)return;paintQueued=true;requestAnimationFrame(()=>{paintQueued=false;paintVisible()})}
+function queuePaint(){if(paintQueued)return;paintQueued=true;requestAnimationFrame(()=>{paintQueued=false;paintVisible();markCurrentSheet()})}
 $("previewPages").addEventListener("scroll",queuePaint);
 // ---- preview zoom (screen only, never reaches the PDF) ----
 // zoom is relative to "fit width": at 1 the widest page fills the panel.
@@ -944,6 +971,7 @@ async function renderPreview(){
     if(match)host.scrollTop=match.offsetTop+anchor.offset;
   }
   paintVisible();
+  markCurrentSheet();
 }
 // ---- vector page layout + drawing, shared by the PDF and the live preview ----
 function arrayBufferToBase64(buf){
