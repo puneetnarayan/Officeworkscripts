@@ -118,7 +118,7 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .previewHost{position:absolute;left:-100000px;top:0;background:#fff}
 .pdf-page{position:relative;background:#fff;overflow:hidden;page-break-after:always}
 .page-body{position:absolute;overflow:hidden}
-.home{position:absolute;right:10px;top:8px;background:#d96915;color:white;padding:4px 10px;border-radius:5px;font:700 9pt Arial;z-index:5}
+.home{position:absolute;right:10px;top:8px;background:#d96915;color:white;padding:4px 10px;border-radius:5px;font:700 9pt Arial;z-index:5;cursor:pointer}
 .footer-left,.footer-right{position:absolute;bottom:9px;font:10pt Arial;color:#333}
 .footer-left{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.footer-right{right:0}
 .sheet-name{font-weight:700;margin-bottom:7px}
@@ -947,7 +947,7 @@ function renderPreview(){
     displayFrag.appendChild(resetRow);
     const pages=buildSheet(x,opt,no,true);
     pages.forEach(p=>{
-      p.el.dataset.sheet=x.name;p.el.dataset.pageIdx=String(p.pageIdxInSheet);
+      p.el.dataset.sheet=x.name;p.el.dataset.pageIdx=String(p.pageIdxInSheet);p.el.dataset.pageNumber=String(p.no);
       displayFrag.appendChild(p.el.cloneNode(true));
       renderHost.appendChild(p.el);
     });
@@ -957,6 +957,7 @@ function renderPreview(){
   host.innerHTML="";
   if(opt.index){
     const ix=createIndexPage(starts,opt,all.length);
+    ix.dataset.pageNumber="1";
     host.appendChild(ix.cloneNode(true));
     renderHost.appendChild(ix);
   }
@@ -1374,11 +1375,45 @@ window.addEventListener("mouseup",()=>{
 });
 $("previewPages").addEventListener("click",e=>{
   const btn=e.target.closest(".sheetResetBtn");
-  if(!btn)return;
-  const sheetName=btn.dataset.sheet;
-  for(const key of Array.from(COL_OVERRIDES.keys()))if(key.startsWith(sheetName+"!"))COL_OVERRIDES.delete(key);
-  COL_PROFILE_CACHE.delete(sheetName);
-  schedulePreview();
+  if(btn){
+    const sheetName=btn.dataset.sheet;
+    for(const key of Array.from(COL_OVERRIDES.keys()))if(key.startsWith(sheetName+"!"))COL_OVERRIDES.delete(key);
+    COL_PROFILE_CACHE.delete(sheetName);
+    schedulePreview();
+    return;
+  }
+  // The index page's hyperlinks and every page's HOME badge are real
+  // pdf.link() jumps in the actual downloaded PDF (see generatePdf), but in
+  // the live preview they were just static text/an <a href="#"> - visually
+  // identical, but clicking did nothing. Each page element carries its own
+  // absolute PDF page number (data-page-number, set in renderPreview), so a
+  // click here just needs to scroll that page into view within the same
+  // preview panel - no separate "page" concept to navigate to, it's one
+  // continuous scrollable list.
+  // Not scrollIntoView(): these pages have CSS zoom applied directly on
+  // each .pdf-page (for the compact preview), which the anchor-preservation
+  // logic above this listener already works around the same way - set
+  // scrollTop to the target's own offsetTop directly, rather than asking
+  // the browser to compute "into view", which lands well short of the
+  // actual page here.
+  const link=e.target.closest(".index-table a");
+  if(link){
+    e.preventDefault();
+    const row=link.closest("tr[data-page]");
+    const target=row&&$("previewPages").querySelector(`[data-page-number="${row.dataset.page}"]`);
+    // Deferred to a fresh task: href="#" on a real <a> still triggers the
+    // browser's own same-page-anchor scroll as part of its default action,
+    // which preventDefault should suppress but empirically still lands
+    // afterwards here and overrides an immediate assignment. Setting it one
+    // task later makes this the last word regardless of that ordering.
+    if(target)setTimeout(()=>{$("previewPages").scrollTop=target.offsetTop},0);
+    return;
+  }
+  const home=e.target.closest(".home");
+  if(home){
+    const target=$("previewPages").querySelector('[data-page-number="1"]');
+    if(target)setTimeout(()=>{$("previewPages").scrollTop=target.offsetTop},0);
+  }
 });
 // File input + drag/drop. Keep this deliberately identical to the proven V17.3
 // interaction model; only add document-level protection against browser navigation.
