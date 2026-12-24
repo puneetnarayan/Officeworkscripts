@@ -406,8 +406,24 @@ async function loadExactStyles(buf){
     Array.from(rd.getElementsByTagNameNS("*","Relationship")).forEach(x=>rel.set(x.getAttribute("Id"),x.getAttribute("Target")));
     for(const sh of Array.from(wd.getElementsByTagNameNS("*","sheet"))){const name=sh.getAttribute("name"),rid=sh.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id")||sh.getAttribute("r:id");let t=rel.get(rid)||"";if(!t)continue;t=t.startsWith("/")?t.slice(1):"xl/"+t.replace(/^\.\//,"");const f=z.file(t);if(!f)continue;const sd=new DOMParser().parseFromString(await f.async("text"),"application/xml");
       const sfp=Array.from(sd.getElementsByTagNameNS("*","sheetFormatPr"))[0];
-      const defaultColWidth=Number(sfp?.getAttribute("defaultColWidth"));
-      const defaultRowHeight=Number(sfp?.getAttribute("defaultRowHeight"));
+      // getAttribute returns null when the attribute is simply absent - and
+      // Excel only writes defaultColWidth/defaultRowHeight when a sheet
+      // overrides the application default, so their absence is the COMMON
+      // case, not the exception. Number(null) is 0, not NaN, so the old
+      // `Number(sfp?.getAttribute(...))` silently treated "not specified" as
+      // "explicitly zero": every column with no <col> entry of its own (and,
+      // for row height, every row relying on the sheet default) collapsed to
+      // 0 width/height and vanished from the PDF entirely - this is what was
+      // producing a squished, wrong-aspect-ratio image (and, worse, could
+      // just as easily have silently dropped a column or row of real data,
+      // not an image at all). Reading the attribute as a string first and
+      // only converting it to a number when it is actually present keeps
+      // "not specified" as NaN, which correctly falls through to the
+      // fallback below.
+      const defaultColWidthAttr=sfp?.getAttribute("defaultColWidth");
+      const defaultRowHeightAttr=sfp?.getAttribute("defaultRowHeight");
+      const defaultColWidth=defaultColWidthAttr!=null?Number(defaultColWidthAttr):NaN;
+      const defaultRowHeight=defaultRowHeightAttr!=null?Number(defaultRowHeightAttr):NaN;
       RAW_STYLE.sheetDefaults.set(name,{
         defaultColWidth:Number.isFinite(defaultColWidth)?defaultColWidth:8.43,
         defaultRowHeight:Number.isFinite(defaultRowHeight)?defaultRowHeight:15
@@ -428,7 +444,39 @@ function excelColorToCss(color){
 }
 function getExactStyle(cell,sheetName,row,col){const ref=XLSX.utils.encode_cell({r:row,c:col});const idx=RAW_STYLE.cellStyleIndex.get(sheetName+"!"+ref);if(Number.isFinite(idx)&&RAW_STYLE.cellXfs[idx]){const x=RAW_STYLE.cellXfs[idx];return {font:RAW_STYLE.fonts[x.fontId]||{},fill:RAW_STYLE.fills[x.fillId]||{},border:RAW_STYLE.borders[x.borderId]||{},alignment:x.alignment||{},applyFill:x.applyFill}}return(cell&&cell.s&&typeof cell.s==="object")?cell.s:{}}
 function hasRealBorder(cell){const b=getExactStyle(cell,cell?.__sheetName||"",cell?.__row||0,cell?.__col||0).border||{};return ["top","right","bottom","left"].some(k=>b[k]?.style&&b[k].style!=="none")}
-function dims(ws){if(!ws||!ws["!ref"])return null;const base=XLSX.utils.decode_range(ws["!ref"]);let minR=Infinity,minC=Infinity,maxR=-1,maxC=-1;for(let r=base.s.r;r<=base.e.r;r++){for(let c=base.s.c;c<=base.e.c;c++){const cell=ws[XLSX.utils.encode_cell({r,c})];if(cell&&(cell.v!==undefined||cell.f!==undefined||cell.w!==undefined)){minR=Math.min(minR,r);minC=Math.min(minC,c);maxR=Math.max(maxR,r);maxC=Math.max(maxC,c)}}}for(const rg of ws["!merges"]||[]){const a=typeof rg==="string"?XLSX.utils.decode_range(rg):rg;if(a){minR=Math.min(minR,a.s.r);minC=Math.min(minC,a.s.c);maxR=Math.max(maxR,a.e.r);maxC=Math.max(maxC,a.e.c)}}if(maxR<0)return null;const r={s:{r:minR,c:minC},e:{r:maxR,c:maxC}};return{r,rows:maxR-minR+1,cols:maxC-minC+1}}
+function dims(ws){
+  if(!ws)return null;
+  let minR=Infinity,minC=Infinity,maxR=-1,maxC=-1;
+  // A sheet can have an explicit !ref with every cell empty of actual
+  // content (SheetJS still sets !ref whenever the XML's own <dimension>
+  // element says so), or no !ref at all (some real-world files - this is
+  // not guaranteed by the OOXML spec, just observed - omit <dimension>
+  // entirely on a sheet with no <c> elements). Either way, don't bail out
+  // before checking merges/images below: a sheet that is PURELY a pasted
+  // diagram/picture (no cell values anywhere) still needs a bounding box,
+  // or it gets wrongly treated as "empty" and dropped from the PDF
+  // entirely - image included, which is worse than just a missing image.
+  if(ws["!ref"]){
+    const base=XLSX.utils.decode_range(ws["!ref"]);
+    for(let r=base.s.r;r<=base.e.r;r++){
+      for(let c=base.s.c;c<=base.e.c;c++){
+        const cell=ws[XLSX.utils.encode_cell({r,c})];
+        if(cell&&(cell.v!==undefined||cell.f!==undefined||cell.w!==undefined)){minR=Math.min(minR,r);minC=Math.min(minC,c);maxR=Math.max(maxR,r);maxC=Math.max(maxC,c)}
+      }
+    }
+  }
+  for(const rg of ws["!merges"]||[]){const a=typeof rg==="string"?XLSX.utils.decode_range(rg):rg;if(a){minR=Math.min(minR,a.s.r);minC=Math.min(minC,a.s.c);maxR=Math.max(maxR,a.e.r);maxC=Math.max(maxC,a.e.c)}}
+  if(maxR<0){
+    const images=SHEET_IMAGES.get(ws.__sheetName||"")||[];
+    for(const img of images){
+      minR=Math.min(minR,img.fromRow);minC=Math.min(minC,img.fromCol);
+      maxR=Math.max(maxR,img.toRow??img.fromRow);maxC=Math.max(maxC,img.toCol??img.fromCol);
+    }
+  }
+  if(maxR<0)return null;
+  const r={s:{r:minR,c:minC},e:{r:maxR,c:maxC}};
+  return{r,rows:maxR-minR+1,cols:maxC-minC+1};
+}
 function excelMdwPx(ws){
   // SheetJS exposes MDW (Max Digit Width) when parsing XLSX column metadata.
   // Prefer that workbook-derived integer because it already reflects Excel's
