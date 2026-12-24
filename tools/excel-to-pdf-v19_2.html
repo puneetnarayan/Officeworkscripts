@@ -985,9 +985,10 @@ function drawTableBlock(pdf,ws,d,rowStart,rowEnd,scale,visCols,rowHeightsAll,row
   const rowY=new Map();let y=originY;
   for(let r=rowStart;r<=rowEnd;r++){rowY.set(r,y);y+=rowHeightsAll[r-rowBaseR]??0}
   const blockBottom=y,blockRight=originX+colGeom.total;
-  pdf.setDrawColor(0,0,0);pdf.setLineWidth(0.3);
-  pdf.line(originX,originY,blockRight,originY);
-  pdf.line(originX,originY,originX,blockBottom);
+  // Two passes: every fill first, then every line and text. A cell's fill
+  // reaches the centre of the grid lines around it, so painting cell by cell
+  // let each fill cover half of the lines its neighbours had already drawn.
+  const cells=[];
   for(let r=rowStart;r<=rowEnd;r++){
     for(const c of visCols){
       if(mm.covered.has(`${r}:${c}`))continue;
@@ -999,30 +1000,35 @@ function drawTableBlock(pdf,ws,d,rowStart,rowEnd,scale,visCols,rowHeightsAll,row
       const cx=originX+(colGeom.starts.get(c)||0),cy=rowY.get(r);
       const isSolid=String(fill.patternType||"").toLowerCase()==="solid";
       if(isSolid){const bg=excelColorToCss(fill.fgColor),rgb=bg?hexToRgb(bg):null;if(rgb){pdf.setFillColor(rgb[0],rgb[1],rgb[2]);pdf.rect(cx,cy,w,cellH,"F")}}
-      pdf.setDrawColor(0,0,0);pdf.setLineWidth(0.3);
-      pdf.line(cx+w,cy,cx+w,cy+cellH);
-      pdf.line(cx,cy+cellH,cx+w,cy+cellH);
-      const cellText=cell?(cell.w??cell.v??""):"";
-      if(String(cellText??"")!==""){
-        const fontSize=Math.max(1,(font_.sz||RAW_STYLE.normalFont.sz||10)*scale),style=fontStyleFor(font_);
-        const fg=excelColorToCss(font_.color),rgb=fg?hexToRgb(fg):null;
-        pdf.setTextColor(rgb?rgb[0]:0,rgb?rgb[1]:0,rgb?rgb[2]:0);
-        const availW=Math.max(1,w-2*padX+PDF_WRAP_SLACK*scale);
-        const lines=wrapCellText(pdf,cellText,fontSize,style,availW);
-        const lineH=fontSize*PDF_LINE_HEIGHT_FACTOR,textBlockH=lines.length*lineH;
-        const vAlign=al.vertical;
-        let startY=cy+padY;
-        if(vAlign==="center")startY=cy+(cellH-textBlockH)/2;else if(vAlign==="bottom")startY=cy+cellH-textBlockH-padY;
-        const hAlign=al.horizontal==="centerContinuous"?"center":(al.horizontal||"left");
-        let tx,topt;
-        if(hAlign==="right"){tx=cx+w-padX;topt={align:"right"}}
-        else if(hAlign==="center"){tx=cx+w/2;topt={align:"center"}}
-        else{tx=cx+padX;topt={align:"left"}}
-        lines.forEach((ln,i)=>{
-          const baseline=startY+i*lineH+fontSize*0.82;
-          if(ln&&baseline<=cy+cellH+0.5)pdf.text(ln,tx,baseline,topt);
-        });
-      }
+      cells.push({cell,font_,al,cx,cy,w,cellH});
+    }
+  }
+  pdf.setDrawColor(0,0,0);pdf.setLineWidth(0.3);
+  pdf.line(originX,originY,blockRight,originY);
+  pdf.line(originX,originY,originX,blockBottom);
+  for(const {cell,font_,al,cx,cy,w,cellH} of cells){
+    pdf.line(cx+w,cy,cx+w,cy+cellH);
+    pdf.line(cx,cy+cellH,cx+w,cy+cellH);
+    const cellText=cell?(cell.w??cell.v??""):"";
+    if(String(cellText??"")!==""){
+      const fontSize=Math.max(1,(font_.sz||RAW_STYLE.normalFont.sz||10)*scale),style=fontStyleFor(font_);
+      const fg=excelColorToCss(font_.color),rgb=fg?hexToRgb(fg):null;
+      pdf.setTextColor(rgb?rgb[0]:0,rgb?rgb[1]:0,rgb?rgb[2]:0);
+      const availW=Math.max(1,w-2*padX+PDF_WRAP_SLACK*scale);
+      const lines=wrapCellText(pdf,cellText,fontSize,style,availW);
+      const lineH=fontSize*PDF_LINE_HEIGHT_FACTOR,textBlockH=lines.length*lineH;
+      const vAlign=al.vertical;
+      let startY=cy+padY;
+      if(vAlign==="center")startY=cy+(cellH-textBlockH)/2;else if(vAlign==="bottom")startY=cy+cellH-textBlockH-padY;
+      const hAlign=al.horizontal==="centerContinuous"?"center":(al.horizontal||"left");
+      let tx,topt;
+      if(hAlign==="right"){tx=cx+w-padX;topt={align:"right"}}
+      else if(hAlign==="center"){tx=cx+w/2;topt={align:"center"}}
+      else{tx=cx+padX;topt={align:"left"}}
+      lines.forEach((ln,i)=>{
+        const baseline=startY+i*lineH+fontSize*0.82;
+        if(ln&&baseline<=cy+cellH+0.5)pdf.text(ln,tx,baseline,topt);
+      });
     }
   }
   return blockBottom;
