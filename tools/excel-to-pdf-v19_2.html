@@ -61,7 +61,7 @@
 }
 *{box-sizing:border-box}
 body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:linear-gradient(135deg,#f7fafc,#edf3f8);color:var(--ink)}
-.app{max-width:1900px;margin:auto;padding:20px}
+.app{padding:8px 10px}
 h1{margin:0 0 6px}.sub{color:var(--muted);margin-bottom:20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 8px 24px rgba(0,0,0,.06)}
 .drop{border:2px dashed #b6c2d0;border-radius:14px;padding:34px;text-align:center;background:#fbfdff;cursor:pointer}
@@ -74,23 +74,33 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .primary{background:var(--accent);color:#fff}.secondary{background:#e9eef4}.success{background:#4f8b6d;color:#fff}
 #status{white-space:pre-line;background:#eef4fa;padding:12px;border-radius:8px;display:none;margin-top:12px}
 #status.show{display:block}.hidden{display:none!important}
-.tablewrap{overflow:auto;max-height:440px}
-#analysis{border-collapse:collapse;width:100%;min-width:850px}
-#analysis th,#analysis td{border:1px solid var(--line);padding:8px;font-size:13px}
-#analysis th{background:#f2f5f8}
+/* Worksheet table: full width above the preview, every column visible. */
+.tableBar{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+.tableBar b{font-size:14px;color:var(--ink)}
+.tableBar button{margin:0 0 0 auto;padding:4px 12px;font-size:12px;background:#eef4fa;color:var(--ink);border:1px solid var(--line)}
+.tableBar button:hover{background:#e4edf6}
+.tablewrap{margin-top:6px;max-height:206px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+#analysis{border-collapse:separate;border-spacing:0;width:100%}
+#analysis th,#analysis td{border:0 solid var(--line);border-width:0 1px 1px 0;padding:3px 8px;font-size:12.5px;text-align:left}
+#analysis th{background:#f2f5f8;position:sticky;top:0;z-index:2;padding:5px 8px;font-size:12px;white-space:nowrap}
+#analysis select,#analysis input{padding:3px 6px;font-size:12.5px}
+#analysis tr>:last-child{border-right:0;width:88px}#analysis tbody tr:last-child td{border-bottom:0}
+#analysis tr.changed td{background:#fff1e4}
+#analysis .undo{visibility:hidden;margin:0;padding:3px 10px;font-size:11.5px;background:#e9eef4;border-radius:6px;white-space:nowrap}
+#analysis tr.changed .undo{visibility:visible}
 
 /* v16 sidebar layout: keep the controls narrow and compact so the preview
    (where a person is actually dragging column boundaries) gets the width. */
-.layout{display:flex;gap:16px;align-items:flex-start}
-.sidebar{width:300px;flex:none;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
-.main{flex:1;min-width:0}
-@media (max-width:860px){.layout{flex-direction:column}.sidebar{width:100%;position:static;max-height:none}}
-.sidebar h1{font-size:19px;margin-bottom:10px}
+.layout{display:flex;gap:10px;align-items:flex-start}
+.sidebar{width:300px;flex:none;position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto}
+.main{flex:1;min-width:0;height:calc(100vh - 16px);display:flex;flex-direction:column;gap:8px}
+@media (max-width:860px){.layout{flex-direction:column}.sidebar,.main{width:100%}.main{flex:none}.sidebar{position:static;max-height:none}}
+.sidebar h1{font-size:16px;margin:2px 0 6px;white-space:nowrap}
 .sidebar .card{padding:11px;margin:8px 0;border-radius:12px}
 .sidebar .drop{padding:14px 10px}
 .sidebar .drop b{font-size:13px}
-.sidebar .grid{grid-template-columns:repeat(2,1fr);gap:6px}
-.sidebar .field{gap:2px}
+.sidebar .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.sidebar .field{gap:2px;min-width:0;justify-content:flex-end}
 .sidebar .field label{font-size:10.5px}
 .sidebar input,.sidebar select{padding:5px;font-size:12px}
 .sidebar .check{font-size:11px;gap:5px;margin:3px 0;align-items:flex-start;line-height:1.25}
@@ -101,22 +111,13 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .sidebar button{padding:7px 14px;font-size:12.5px}
 .sidebar #status{font-size:11.5px;padding:7px}
 .sidebar .small{font-size:11px}
-.toggleBtn{width:100%;display:flex;align-items:center;justify-content:space-between;background:#eef4fa;color:var(--ink);border:1px solid var(--line);padding:8px 12px;border-radius:9px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0}
-.toggleBtn:hover{background:#e4edf6}
-.toggleBtn .arrow{transition:transform .15s;font-size:10px}
-.toggleBtn.open .arrow{transform:rotate(90deg)}
-.analysisBody{margin-top:10px}
-.sidebar .tablewrap{max-height:260px}
-.sidebar #analysis{min-width:0;width:max-content}
-.sidebar #analysis th,.sidebar #analysis td{padding:4px 6px;font-size:10.5px}
-.sidebar #analysis input,.sidebar #analysis select{padding:3px;font-size:10.5px}
-.main .card{padding:14px 16px}
-.main h3{margin-top:0}
+.main .card{margin:0;padding:8px 10px;border-radius:10px}
+#previewCard{flex:1;min-height:0}
 #progress{width:100%;height:12px;display:none}
 .pdf-page{position:relative;background:#fff;overflow:hidden;page-break-after:always}
 .small{font-size:12px;color:var(--muted)}
 
-.previewPages{position:relative;display:flex;flex-direction:column;gap:18px;align-items:center;max-height:calc(100vh - 220px);overflow:auto;padding:12px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;transform-origin:top center}/* never wider than the panel, so A3 landscape is not cut off at the sides */
+.previewPages{position:relative;display:flex;flex-direction:column;gap:18px;align-items:center;height:100%;overflow:auto;padding:8px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;transform-origin:top center}/* never wider than the panel, so A3 landscape is not cut off at the sides */
 .previewPages .pdf-page{max-width:100%}
 .pdf-page svg{display:block;width:100%;height:100%}
 .pdf-page svg text{font-family:LibSans;font-variant-emoji:text;white-space:pre;font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision;user-select:text}
@@ -196,23 +197,18 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
         <progress id="progress" value="0" max="100"></progress>
         <div id="status"></div>
       </div>
-
-      <div id="analysisCard" class="card hidden">
-        <button id="analysisToggle" class="toggleBtn" type="button" aria-expanded="false">
-          <span>Worksheet Layout Analysis</span><span class="arrow">&#9656;</span>
-        </button>
-        <div id="analysisBody" class="analysisBody hidden">
-          <div class="small">Changes to Paper, Orientation, Font or Header rows update the preview automatically. Column and row defaults are read from the workbook worksheet settings.</div>
-          <div class="tablewrap"><table id="analysis"><thead><tr><th>#</th><th>Worksheet</th><th>Rows</th><th>Cols</th><th>Paper</th><th>Orientation</th><th>Font</th><th>Header rows</th></tr></thead><tbody></tbody></table></div>
-        </div>
-      </div>
     </div>
 
     <div class="main">
+      <div id="analysisCard" class="card hidden">
+        <div class="tableBar">
+          <b>Worksheets</b><span id="previewInfo"></span>
+          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain. Changes in this table appear in it straight away. You can also drag a column boundary on a page to resize that column.</span></span>
+          <button id="analysisToggle" type="button" aria-expanded="true" aria-controls="analysisBody"></button>
+        </div>
+        <div id="analysisBody" class="tablewrap"><table id="analysis"><thead><tr><th>#</th><th style="width:99%">Worksheet</th><th>Rows</th><th>Cols</th><th>Paper</th><th>Orientation</th><th>Font</th><th>Header rows</th><th>Undo</th></tr></thead><tbody></tbody></table></div>
+      </div>
       <div id="previewCard" class="card hidden">
-        <h3>PDF Preview</h3>
-        <div class="small">This is exactly what the downloaded PDF will contain. Hover a column boundary on a page to drag-resize it - text re-wraps live as you drag, the change applies to every page of that sheet and to the downloaded PDF, and stays put (per sheet) until you reset it or load a new file.</div>
-        <div id="previewInfo" class="small" style="margin:10px 0"></div>
         <div id="previewPages" class="previewPages"></div>
       </div>
     </div>
@@ -646,15 +642,46 @@ function isHiddenSheet(name){
   const info=(wb.Workbook&&wb.Workbook.Sheets||[]).find(s=>s&&s.name===name);
   return!!(info&&info.Hidden);
 }
-function analyseWorkbook(){if(!wb)return;const opt=getOpt();const visibleNames=wb.SheetNames.filter(name=>!isHiddenSheet(name));results=visibleNames.map((name,i)=>{const ws=wb.Sheets[name],d=dims(ws);if(!d)return{i,name,empty:true,paper:"A4",orientation:"portrait",font:opt.pref,headers:0};const x=choose(ws,d,opt);return{...x,i,name,rows:d.rows,cols:d.cols,headers:String($("headerRows").value||"2-2").trim()||"2-2",headerRange:parseHeaderRange($("headerRows").value,d)||parseHeaderRange("2-2",d)}});const body=$("analysis").querySelector("tbody");body.innerHTML="";results.forEach(x=>{const tr=document.createElement("tr");tr.innerHTML=`<td>${x.i+1}</td><td>${esc(x.name)}</td><td>${x.rows||0}</td><td>${x.cols||0}</td><td><select class="paper" data-i="${x.i}"><option ${x.paper==="A4"?"selected":""}>A4</option><option ${x.paper==="A3"?"selected":""}>A3</option></select></td><td><select class="orient" data-i="${x.i}"><option value="portrait" ${x.orientation==="portrait"?"selected":""}>Portrait</option><option value="landscape" ${x.orientation==="landscape"?"selected":""}>Landscape</option></select></td><td><input class="font" data-i="${x.i}" type="number" value="${x.font}" min="5" max="20" style="width:65px"></td><td><input class="hdr" data-i="${x.i}" type="text" value="${esc(x.headers||"2-2")}" placeholder="1-6" style="width:75px"></td>`;body.appendChild(tr)});document.querySelectorAll(".paper,.orient,.font,.hdr").forEach(el=>{el.addEventListener("input",()=>{const x=results[+el.dataset.i];if(el.classList.contains("paper"))x.paper=el.value;if(el.classList.contains("orient"))x.orientation=el.value;if(el.classList.contains("font"))x.font=Math.max(5,+el.value||5);if(el.classList.contains("hdr")){x.headers=el.value.trim()||"2-2";x.headerRange=parseHeaderRange(x.headers,dims(wb.Sheets[x.name]))||x.headerRange}schedulePreview()});el.addEventListener("change",()=>{const x=results[+el.dataset.i];if(el.classList.contains("paper"))x.paper=el.value;if(el.classList.contains("orient"))x.orientation=el.value;if(el.classList.contains("font"))x.font=Math.max(5,+el.value||5);if(el.classList.contains("hdr")){x.headers=el.value.trim()||"2-2";x.headerRange=parseHeaderRange(x.headers,dims(wb.Sheets[x.name]))||x.headerRange}schedulePreview()})});$("analysisCard").classList.remove("hidden");$("generate").classList.remove("hidden");openAnalysisBody(true);schedulePreview();status(`Analysis complete. ${results.filter(x=>!x.empty).length} worksheet(s) ready. Preview updates automatically.`)}
+function analyseWorkbook(){if(!wb)return;const opt=getOpt();const visibleNames=wb.SheetNames.filter(name=>!isHiddenSheet(name));results=visibleNames.map((name,i)=>{const ws=wb.Sheets[name],d=dims(ws);if(!d)return{i,name,empty:true,paper:"A4",orientation:"portrait",font:opt.pref,headers:0};const x=choose(ws,d,opt);return{...x,i,name,rows:d.rows,cols:d.cols,headers:String($("headerRows").value||"2-2").trim()||"2-2",headerRange:parseHeaderRange($("headerRows").value,d)||parseHeaderRange("2-2",d)}});const body=$("analysis").querySelector("tbody");body.innerHTML="";results.forEach(x=>{const tr=document.createElement("tr");tr.innerHTML=`<td>${x.i+1}</td><td>${esc(x.name)}</td><td>${x.rows||0}</td><td>${x.cols||0}</td><td><select class="paper" data-i="${x.i}"><option ${x.paper==="A4"?"selected":""}>A4</option><option ${x.paper==="A3"?"selected":""}>A3</option></select></td><td><select class="orient" data-i="${x.i}"><option value="portrait" ${x.orientation==="portrait"?"selected":""}>Portrait</option><option value="landscape" ${x.orientation==="landscape"?"selected":""}>Landscape</option></select></td><td><input class="font" data-i="${x.i}" type="number" value="${x.font}" min="5" max="20" style="width:65px"></td><td><input class="hdr" data-i="${x.i}" type="text" value="${esc(x.headers||"2-2")}" placeholder="1-6" style="width:75px"></td><td><button type="button" class="undo" title="Put this sheet's paper, orientation, font and header rows back">&#8634; Undo</button></td>`;body.appendChild(tr);x.original=rowSettings(x)});$("analysisCard").classList.remove("hidden");$("generate").classList.remove("hidden");schedulePreview();status(`Analysis complete. ${results.filter(x=>!x.empty).length} worksheet(s) ready. Preview updates automatically.`)}
+// The per-sheet settings a table row edits, and that its Undo button restores.
+function rowSettings(x){return{paper:x.paper,orientation:x.orientation,font:x.font,headers:x.headers,headerRange:x.headerRange}}
+function markChanged(tr,x){
+  tr.classList.toggle("changed",["paper","orientation","font","headers"].some(k=>String(x[k])!==String(x.original[k])));
+}
+function applyRow(tr,x){
+  markChanged(tr,x);
+  previewJump=x.name;
+  schedulePreview();
+}
+function onRowEdit(e){
+  const el=e.target,tr=el.closest("tr");
+  if(el.dataset.i===undefined)return;
+  const x=results[+el.dataset.i];
+  if(el.classList.contains("paper"))x.paper=el.value;
+  if(el.classList.contains("orient"))x.orientation=el.value;
+  if(el.classList.contains("font"))x.font=Math.max(5,+el.value||5);
+  if(el.classList.contains("hdr")){x.headers=el.value.trim()||"2-2";x.headerRange=parseHeaderRange(x.headers,dims(wb.Sheets[x.name]))||x.headerRange}
+  applyRow(tr,x);
+}
+$("analysis").addEventListener("input",onRowEdit);
+$("analysis").addEventListener("click",e=>{
+  if(!e.target.closest(".undo"))return;
+  const tr=e.target.closest("tr"),x=results[+tr.querySelector(".paper").dataset.i];
+  Object.assign(x,x.original);
+  tr.querySelector(".paper").value=x.paper;tr.querySelector(".orient").value=x.orientation;
+  tr.querySelector(".font").value=x.font;tr.querySelector(".hdr").value=x.headers;
+  applyRow(tr,x);
+});
+// Folding the table away hands its height to the preview.
 function openAnalysisBody(open){
-  $("analysisToggle").classList.toggle("open",open);
+  $("analysisToggle").innerHTML=open?"&#9650; Hide table":"&#9660; Show table";
   $("analysisToggle").setAttribute("aria-expanded",String(open));
   $("analysisBody").classList.toggle("hidden",!open);
+  queuePaint();
 }
-$("analysisToggle").addEventListener("click",()=>{
-  openAnalysisBody(!$("analysisToggle").classList.contains("open"));
-});
+$("analysisToggle").addEventListener("click",()=>openAnalysisBody($("analysisBody").classList.contains("hidden")));
+// Sheet whose row was just edited: the next preview render shows it.
+let previewJump=null;
 let previewTimer=null;
 function schedulePreview(){clearTimeout(previewTimer);previewTimer=setTimeout(renderPreview,120)}
 // On-screen size of a preview page relative to its real paper size.
@@ -824,8 +851,10 @@ async function renderPreview(){
   }
   host.replaceChildren(frag);
   $("previewCard").classList.remove("hidden");
-  $("previewInfo").textContent=`${no-1} PDF page(s). This preview is drawn by the same code as the downloaded PDF.`;
-  if(anchor){
+  $("previewInfo").textContent=`${starts.length} sheet${starts.length===1?"":"s"} \u00b7 ${no-1} PDF page${no===2?"":"s"}`;
+  const jump=previewJump&&starts.find(s=>s.name===previewJump);previewJump=null;
+  if(jump&&(!anchor||anchor.sheet!==jump.name))goToPreviewPage(jump.no);
+  else if(anchor){
     const match=Array.from(host.children).find(c=>c.dataset.sheet===anchor.sheet&&c.dataset.pageIdx===anchor.pageIdx);
     if(match)host.scrollTop=match.offsetTop+anchor.offset;
   }
@@ -1206,7 +1235,7 @@ async function generatePdf(){
     alert("Generation failed: "+e.message);
   }finally{btn.disabled=false}
 }
-async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
+async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});openAnalysisBody(true);analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
 // Column-resize drag: event delegation so it keeps working after renderPreview()
 // replaces #previewPages's children and pages are redrawn mid-drag.
 let colDrag=null;
@@ -1297,6 +1326,10 @@ $("generate").onclick=generatePdf;
       x.headers=value;
       const parsed=parseHeaderRange(value,dims(wb.Sheets[x.name]));
       if(parsed)x.headerRange=parsed;
+      // This is the new starting point for every sheet, including its Undo.
+      Object.assign(x.original,{headers:x.headers,headerRange:x.headerRange});
+      const box=$("analysis").querySelector(`.hdr[data-i="${x.i}"]`);
+      box.value=x.headers;markChanged(box.closest("tr"),x);
     });
   }
   schedulePreview();

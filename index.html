@@ -38,8 +38,6 @@
   .nav-btn.active .nav-desc{color:#fff3e8}
   .sidebar.collapsed .nav-btn .label{display:none}
   .main{flex:1;min-width:0;display:flex;flex-direction:column}
-  .topbar{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;
-    font-size:15px;font-weight:700;color:#202124}
   .frame-wrap{flex:1;min-height:0}
   iframe{width:100%;height:100%;border:0;display:block}
   .placeholder{display:flex;align-items:center;justify-content:center;height:100%;color:#8794a8;font-size:14px}
@@ -66,30 +64,6 @@
         <span class="icon">📄</span>
         <span class="label">Excel2PDF V19.1
           <div class="nav-desc">Real vector PDF text (embedded font) and more generous cell padding, instead of a rasterized screenshot</div>
-        </span>
-      </button>
-      <button class="nav-btn" data-src="tools/excel-to-pdf-v18_4.html" data-title="Excel2PDF V18.4" title="Excel2PDF V18.4">
-        <span class="icon">📄</span>
-        <span class="label">Excel2PDF V18.4
-          <div class="nav-desc">PDF-only: thinner, sharper, darker cell borders (display unchanged)</div>
-        </span>
-      </button>
-      <button class="nav-btn" data-src="tools/excel-to-pdf-v18_3.html" data-title="Excel2PDF V18.3" title="Excel2PDF V18.3">
-        <span class="icon">📄</span>
-        <span class="label">Excel2PDF V18.3
-          <div class="nav-desc">Thinner, lighter cell borders confirmed in the downloaded PDF</div>
-        </span>
-      </button>
-      <button class="nav-btn" data-src="tools/excel-to-pdf-v18_2.html" data-title="Excel2PDF V18.2" title="Excel2PDF V18.2">
-        <span class="icon">📄</span>
-        <span class="label">Excel2PDF V18.2
-          <div class="nav-desc">Full-width analysis panel, lighter cell borders</div>
-        </span>
-      </button>
-      <button class="nav-btn" data-src="tools/excel-to-pdf-v18_1.html" data-title="Excel2PDF V18.1" title="Excel2PDF V18.1">
-        <span class="icon">📄</span>
-        <span class="label">Excel2PDF V18.1
-          <div class="nav-desc">Content-aware column &amp; row AutoFit, locked across pages</div>
         </span>
       </button>
       <button class="nav-btn" data-src="tools/pdf-table-extractor.html" data-title="PDF PO &amp; Service Order Table Extractor" title="PDF PO &amp; Service Order Table Extractor">
@@ -131,7 +105,6 @@
     </div>
   </div>
   <div class="main">
-    <div class="topbar" id="topbar">Excel2PDF V19.2</div>
     <div class="frame-wrap">
       <iframe id="appFrame" src="tools/excel-to-pdf-v19_2.html"></iframe>
     </div>
@@ -141,7 +114,6 @@
 "use strict";
 const nav = document.getElementById("nav");
 const frame = document.getElementById("appFrame");
-const topbar = document.getElementById("topbar");
 const sidebar = document.getElementById("sidebar");
 const hamburger = document.getElementById("hamburger");
 
@@ -151,7 +123,6 @@ nav.addEventListener("click", (e) => {
   nav.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
   frame.src = btn.dataset.src;
-  topbar.textContent = btn.dataset.title;
 });
 
 function setCollapsed(collapsed) {
