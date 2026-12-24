@@ -597,11 +597,35 @@ function rowPt(ws,r){
 function pageSize(p,o){let a=[...PAPERS[p]];if(o==="landscape")a.reverse();return{w:a[0],h:a[1]}}
 function printable(p,o,m){return pageSize(p,o).w-2*m}
 function autoHeader(ws,d){let max=Math.min(d.r.e.r,d.r.s.r+5),best=1;for(let r=d.r.s.r;r<=max;r++){let filled=0,bold=0;for(let c=d.r.s.c;c<=d.r.e.c;c++){const cell=ws[XLSX.utils.encode_cell({r,c})];if(cell&&cell.v!==undefined){filled++;const s=getExactStyle(cell,ws.__sheetName||"",r,c);if(s.font?.bold)bold++}}if(filled&&(bold/filled>.35||r===d.r.s.r))best=r-d.r.s.r+1}return best}
+// A sheet's own pictures are routinely anchored outside its content
+// bounding box (dims() only spans cells that actually hold a value) - most
+// often a background image anchored at column/row 0 while the real data
+// table starts partway down/across, with no defined Print_Area either (so
+// Excel's own default print behaviour covers the sheet's whole used range,
+// image included). Both the paper/orientation choice (choose(), below) and
+// the actual page scale (buildVectorSheet) need to fit that same wider
+// extent, or the image gets clipped off the page even though it is sized
+// and positioned correctly for a page that was never wide/tall enough to
+// hold it in the first place.
+function sheetImageBounds(ws,d){
+  const images=SHEET_IMAGES.get(ws.__sheetName||"")||[];
+  let minCol=d.r.s.c,maxCol=d.r.e.c,minRow=d.r.s.r,maxRow=d.r.e.r;
+  images.forEach(img=>{
+    const toC=img.toCol??img.fromCol,toR=img.toRow??img.fromRow;
+    minCol=Math.min(minCol,img.fromCol,toC);maxCol=Math.max(maxCol,img.fromCol,toC);
+    minRow=Math.min(minRow,img.fromRow,toR);maxRow=Math.max(maxRow,img.fromRow,toR);
+  });
+  return{minCol,maxCol,minRow,maxRow};
+}
+function imagesWidthPx(ws,bounds){
+  let w=0;for(let c=bounds.minCol;c<=bounds.maxCol;c++)w+=colPx(ws,c);
+  return w;
+}
 function choose(ws,d,opt){
   // V18.0: select paper/orientation without silently changing the requested font.
   // If the worksheet is wider than the printable area, fit-to-width scaling handles
   // the reduction uniformly, like Excel's "1 page wide, Automatic tall" setting.
-  const est=widthPx(ws,d)*.75;
+  const est=Math.max(widthPx(ws,d),imagesWidthPx(ws,sheetImageBounds(ws,d)))*.75;
   const layouts=[["A4","portrait"],["A4","landscape"],["A3","portrait"],["A3","landscape"]];
   for(const [p,o] of layouts){
     if(est<=printable(p,o,opt.margin))return{paper:p,orientation:o,font:opt.pref,scale:1};
@@ -1026,23 +1050,37 @@ function colXOffsets(ws,visCols,scale){
   visCols.forEach(c=>{const w=colPx(ws,c)*scale*.75;starts.set(c,x);widths.set(c,w);x+=w});
   return{starts,widths,total:x};
 }
-// Column start offsets across EVERY column in range (not just visCols), for
-// positioning a picture anchored to a specific column index - a hidden
-// column must still have a valid position entry (colPx already returns 0
-// for a hidden column, so it simply contributes no width, same as the table
-// itself already treats it).
-function colOffsetsFullRange(ws,d,scale){
+// Column start offsets covering EVERY column from minCol to maxCol+1 (not
+// just visCols, and not just d.r.s.c..d.r.e.c), keyed by the ABSOLUTE column
+// index with x=0 at d.r.s.c (the table's own left edge) - so a column
+// BEFORE the table's content area gets a negative offset, correctly placing
+// a picture anchored there to the left of the table, instead of the two
+// ranges being conflated and the picture's far edge having nowhere to
+// measure to. A hidden column still gets a valid entry (colPx already
+// returns 0 for it, contributing no width, same as the table itself).
+function colOffsetsFullRange(ws,d,scale,minCol,maxCol){
   const starts=new Map();let x=0;
-  for(let c=d.r.s.c;c<=d.r.e.c+1;c++){starts.set(c,x);if(c<=d.r.e.c)x+=colPx(ws,c)*scale*.75}
+  for(let c=d.r.s.c;c<=maxCol;c++){starts.set(c,x);x+=colPx(ws,c)*scale*.75}
+  starts.set(maxCol+1,x);
+  x=0;
+  for(let c=d.r.s.c-1;c>=minCol;c--){x-=colPx(ws,c)*scale*.75;starts.set(c,x)}
   return starts;
 }
-// Cumulative row-top offsets across the WHOLE sheet (index 0 = d.r.s.r),
-// independent of pagination - an image's anchor row is in this full-sheet
-// space, not page-local, since a worksheet's rows get split across pages.
-function rowYFullOffsets(rowHeightsAll){
-  const n=rowHeightsAll.length,arr=new Array(n+1);let y=0;
-  for(let i=0;i<=n;i++){arr[i]=y;if(i<n)y+=rowHeightsAll[i]}
-  return arr;
+// Cumulative row-top offsets, keyed by ABSOLUTE row index, y=0 at d.r.s.r
+// (the table's own top edge) - independent of pagination, since an image's
+// anchor row is in this full-sheet space, not page-local. Symmetric to
+// colOffsetsFullRange: a row before the table's content area gets a
+// negative offset, and rowHeightsAll (measured only over d.r.s.r..d.r.e.r)
+// is extended both directions using the same floor rowHeightsAll's own
+// fallback already uses for an unmeasured row.
+function rowYFullOffsets(ws,d,scale,rowHeightsAll,minRow,maxRow){
+  const heightOf=r=>(r>=d.r.s.r&&r<=d.r.e.r)?rowHeightsAll[r-d.r.s.r]:Math.max(10*scale,rowPt(ws,r)*.75*scale);
+  const y=new Map();let cum=0;
+  for(let r=d.r.s.r;r<=maxRow;r++){y.set(r,cum);cum+=heightOf(r)}
+  y.set(maxRow+1,cum);
+  cum=0;
+  for(let r=d.r.s.r-1;r>=minRow;r--){cum-=heightOf(r);y.set(r,cum)}
+  return y;
 }
 // Builds the geometry/pagination for one worksheet exactly like buildSheet
 // did, but produces plain page-descriptor objects (no DOM) for drawVectorPage
@@ -1051,30 +1089,32 @@ function rowYFullOffsets(rowHeightsAll){
 function buildVectorSheet(pdf,x,opt,startNo){
   const ws=wb.Sheets[x.name],d=dims(ws);if(!d)return[];
   const sz=pageSize(x.paper,x.orientation),titleH=Math.max(18,(x.font+2)*1.35)+7,bodyWidthPt=sz.w-2*opt.margin,usable=sz.h-2*opt.margin-32-titleH-3;
-  const scale=Math.min(1,bodyWidthPt/(widthPx(ws,d)*.75));
+  const images=SHEET_IMAGES.get(x.name)||[];
+  // A picture is routinely anchored in columns/rows outside the sheet's own
+  // content bounding box (dims() only spans cells that actually hold a
+  // value) - e.g. a logo placed one empty column to the right of the table,
+  // below its last row, or (just as common) a full-sheet background image
+  // anchored at column/row 0 while the actual data table sits off to the
+  // side starting at some later column (no defined Print_Area either, so
+  // Excel's own default print behaviour would cover the sheet's whole used
+  // range, image included, scaled to fit one page width - not just the
+  // table's own narrower column range). The table/pagination geometry
+  // below is correctly bounded to the real content; positioning images
+  // needs a wider box, extended in BOTH directions, that also covers
+  // wherever this sheet's pictures are actually anchored - otherwise an
+  // image outside the content area collapses to near-zero width/height (an
+  // edge has nowhere to measure to), gets silently skipped as outside
+  // every page's rows, or - the width case specifically - renders at the
+  // right size but gets clipped off the page because the page's own scale
+  // was only ever computed to fit the narrower table width.
+  const{minCol:minImgCol,maxCol:maxImgCol,minRow:minImgRow,maxRow:maxImgRow}=sheetImageBounds(ws,d);
+  const scale=Math.min(1,bodyWidthPt/(Math.max(widthPx(ws,d),imagesWidthPx(ws,{minCol:minImgCol,maxCol:maxImgCol}))*.75));
   const visCols=visibleCols(ws,d);
   const rowHeightsAll=vectorRowHeights(pdf,ws,d,x.font,scale,visCols);
   const hpt=r=>rowHeightsAll[r-d.r.s.r]??Math.max(10*scale,rowPt(ws,r)*.75*scale);
   const headerRange=getHeaderRange(x,d);
-  const images=SHEET_IMAGES.get(x.name)||[];
-  // A picture is routinely anchored in columns/rows past the sheet's own
-  // content bounding box (dims() only spans cells that actually hold a
-  // value) - e.g. a logo placed one empty column to the right of the table,
-  // or below its last row. The table/pagination geometry above is correctly
-  // bounded to the real content; positioning images needs a wider box that
-  // also covers wherever this sheet's pictures are actually anchored, or an
-  // image anchored outside the content area collapses to near-zero width/
-  // height (its far edge has nowhere to measure to) or gets silently
-  // skipped as "past the last page".
-  let maxImgCol=d.r.e.c,maxImgRow=d.r.e.r;
-  images.forEach(img=>{
-    maxImgCol=Math.max(maxImgCol,img.fromCol,img.toCol??img.fromCol);
-    maxImgRow=Math.max(maxImgRow,img.fromRow,img.toRow??img.fromRow);
-  });
-  const colOffsetsFull=colOffsetsFullRange(ws,{r:{s:d.r.s,e:{r:d.r.e.r,c:maxImgCol}}},scale);
-  const rowHeightsForImages=rowHeightsAll.slice();
-  for(let r=d.r.e.r+1;r<=maxImgRow;r++)rowHeightsForImages.push(Math.max(10*scale,rowPt(ws,r)*.75*scale));
-  const rowYFullArr=rowYFullOffsets(rowHeightsForImages);
+  const colOffsetsFull=colOffsetsFullRange(ws,d,scale,minImgCol,maxImgCol);
+  const rowYFullArr=rowYFullOffsets(ws,d,scale,rowHeightsAll,minImgRow,maxImgRow);
   let cur=d.r.s.r,end=d.r.e.r,no=startNo,first=true,out=[];
   while(cur<=end){
     let used=0;if(!first&&headerRange){for(let r=headerRange.start;r<=headerRange.end;r++)used+=hpt(r)}
@@ -1084,7 +1124,7 @@ function buildVectorSheet(pdf,x,opt,startNo){
       footer:(opt.showFilename?fileObj.name+" / ":"")+x.name,
       title:x.name,titleFontPt:Math.max(10,x.font+2),
       headerRange:(!first&&headerRange)?headerRange:null,
-      dataStart:a,dataEnd:cur-1,isLastPage:cur>end,maxImgRow,
+      dataStart:a,dataEnd:cur-1,isFirstPage:first,isLastPage:cur>end,minImgCol,minImgRow,maxImgRow,
       ws,d,font:x.font,scale,visCols,rowHeightsAll,rowBaseR:d.r.s.r,
       colOffsetsFull,rowYFullArr,images
     });
@@ -1151,23 +1191,26 @@ const IMG_FORMAT_BY_MIME={"image/png":"PNG","image/jpeg":"JPEG","image/gif":"GIF
 // THIS page's data rows actually start drawing (below the title, and below
 // a repeated header block if this page has one).
 function drawPageImages(pdf,page,colGeom,bodyX,dataTableOriginY){
-  const{scale,colOffsetsFull,rowYFullArr,dataStart,dataEnd,images,rowBaseR,isLastPage,maxImgRow}=page;
+  const{scale,colOffsetsFull,rowYFullArr,dataStart,dataEnd,images,isFirstPage,isLastPage,minImgRow,maxImgRow}=page;
   if(!images||!images.length)return;
-  // On the sheet's last page only, also claim any image anchored below the
-  // last content row (dataEnd) - otherwise it falls outside every page's
-  // row range and never gets drawn at all. Earlier pages keep their own
-  // exact dataEnd so an image doesn't appear a second time on more than
-  // one page.
+  // On the sheet's first/last page only, also claim any image anchored
+  // above the first content row / below the last content row - otherwise
+  // it falls outside every page's row range and never gets drawn at all
+  // (very common: a full-sheet background image anchored at row 0 while
+  // the real data table starts partway down, or a logo below the last
+  // row). Pages in between keep their own exact dataStart/dataEnd so an
+  // image doesn't appear a second time on more than one page.
+  const effectiveDataStart=isFirstPage?Math.min(dataStart,minImgRow):dataStart;
   const effectiveDataEnd=isLastPage?Math.max(dataEnd,maxImgRow):dataEnd;
-  const pageTopYFull=rowYFullArr[dataStart-rowBaseR];
+  const pageTopYFull=rowYFullArr.get(dataStart);
   for(const img of images){
-    if(img.fromRow<dataStart||img.fromRow>effectiveDataEnd)continue;
+    if(img.fromRow<effectiveDataStart||img.fromRow>effectiveDataEnd)continue;
     const leftX=(colOffsetsFull.get(img.fromCol)||0)+img.fromColOff*EMU_TO_PT*scale;
-    const topYFull=rowYFullArr[img.fromRow-rowBaseR]+img.fromRowOff*EMU_TO_PT*scale;
+    const topYFull=rowYFullArr.get(img.fromRow)+img.fromRowOff*EMU_TO_PT*scale;
     let rightX,bottomYFull;
     if(img.toCol!=null){
       rightX=(colOffsetsFull.get(img.toCol)||0)+img.toColOff*EMU_TO_PT*scale;
-      bottomYFull=rowYFullArr[img.toRow-rowBaseR]+img.toRowOff*EMU_TO_PT*scale;
+      bottomYFull=rowYFullArr.get(img.toRow)+img.toRowOff*EMU_TO_PT*scale;
     }else{
       rightX=leftX+(img.extCx||0)*EMU_TO_PT*scale;
       bottomYFull=topYFull+(img.extCy||0)*EMU_TO_PT*scale;
@@ -1181,9 +1224,20 @@ function drawPageImages(pdf,page,colGeom,bodyX,dataTableOriginY){
   }
 }
 function drawVectorPage(pdf,page){
-  const {sz,margin,footer,home,title,titleFontPt,ws,d,scale,visCols,rowHeightsAll,rowBaseR,headerRange,dataStart,dataEnd,no}=page;
+  const {sz,margin,footer,home,title,titleFontPt,ws,d,scale,visCols,rowHeightsAll,rowBaseR,headerRange,dataStart,dataEnd,no,colOffsetsFull,rowYFullArr,isFirstPage,minImgCol,minImgRow}=page;
   const colGeom=colXOffsets(ws,visCols,scale);
-  const bodyX=margin,bodyY=margin;
+  // An image anchored to the left of / above the table's own first column/
+  // row (colOffsetsFull/rowYFullArr are 0 at the table's own origin, so
+  // that image's offset comes out negative) needs the table itself shifted
+  // right/down to make room, or its left/top edge draws into negative,
+  // off-page space even though the page is now wide/tall enough overall -
+  // widening the page alone only fixes images extending past the table's
+  // own far edge, not ones starting before its near edge. Only the first
+  // page needs the vertical shift (an image above row d.r.s.r can only ever
+  // be on this sheet's first page - see isFirstPage in drawPageImages).
+  const leftPad=minImgCol<d.r.s.c?-colOffsetsFull.get(minImgCol):0;
+  const topPad=(isFirstPage&&minImgRow<d.r.s.r)?-rowYFullArr.get(minImgRow):0;
+  const bodyX=margin+leftPad,bodyY=margin+topPad;
   pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(titleFontPt);pdf.setTextColor(0,0,0);
   pdf.text(title,bodyX,bodyY+titleFontPt*0.85);
   const titleH=Math.max(18,(page.font+2)*1.35)+7;
@@ -1200,7 +1254,7 @@ function drawVectorPage(pdf,page){
   // it has room to clear that edge even on a tight margin.
   const footerY=sz.h-Math.max(margin,24)-10;
   pdf.setFont(PDF_FONT_FAMILY,"normal");pdf.setFontSize(8.5);pdf.setTextColor(51,51,51);
-  pdf.text(footer,bodyX,footerY,{maxWidth:sz.w-2*margin-95});
+  pdf.text(footer,margin,footerY,{maxWidth:sz.w-2*margin-95});
   pdf.text("Page "+no,sz.w-margin,footerY,{align:"right"});
   if(home){
     pdf.setFillColor(217,105,21);pdf.rect(sz.w-80,5,75,25,"F");
