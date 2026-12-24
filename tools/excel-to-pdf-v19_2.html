@@ -683,10 +683,10 @@ class SvgSurface{
     lines.forEach((ln,i)=>{
       const w=opt.align==="right"||opt.align==="center"?this.m.getTextWidth(ln):0;
       const tx=opt.align==="right"?x-w:opt.align==="center"?x-w/2:x;
-      // jsPDF stops a line at the first character the embedded font has no
-      // glyph for. Show the same thing, or the preview would hide the loss.
-      let k=0;while(k<ln.length&&meta.characterToGlyph(ln.charCodeAt(k)))k++;
-      const shown=ln.slice(0,k);
+      // jsPDF silently leaves out any character the embedded font has no glyph
+      // for. Leave out the same ones, or the browser would substitute another
+      // font and the preview would hide the loss.
+      const shown=ln.split("").filter(ch=>meta.characterToGlyph(ch.charCodeAt(0))).join("");
       if(!shown.trim())return;
       const st=(this.style.includes("bold")?' font-weight="700"':"")+(this.style.includes("italic")?' font-style="italic"':"");
       this.out.push(`<text x="${n(tx)}" y="${n(y+i*this.size*this.m.getLineHeightFactor())}" font-size="${n(this.size)}" fill="${this.color}"${st}>${esc(shown)}</text>`);
