@@ -119,7 +119,7 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 .previewPages{position:relative;display:flex;flex-direction:column;gap:18px;align-items:center;max-height:calc(100vh - 220px);overflow:auto;padding:12px;background:#eef4fa;border-radius:10px}.previewPages .pdf-page{box-shadow:0 3px 12px rgba(0,0,0,.16);flex:none;transform-origin:top center}/* never wider than the panel, so A3 landscape is not cut off at the sides */
 .previewPages .pdf-page{max-width:100%}
 .pdf-page svg{display:block;width:100%;height:100%}
-.pdf-page svg text{font-family:LibSans;white-space:pre;font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision;user-select:text}
+.pdf-page svg text{font-family:LibSans;font-variant-emoji:text;white-space:pre;font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision;user-select:text}
 /* PDF viewers never draw a hairline thinner than one screen pixel; without
    this the 0.3pt grid would look fainter here than in the opened PDF. */
 .pdf-page svg .ln{fill:none;stroke-width:1px;vector-effect:non-scaling-stroke}
@@ -231,6 +231,9 @@ const PAPERS={A4:[8.27*PT,11.69*PT],A3:[11.69*PT,16.54*PT]};
 // a verified match to Excel's own internal cell margin. PDF_LINE_HEIGHT_FACTOR
 // is the vector line-spacing multiple of font size (CSS line-height:1.05 does
 // not apply here - there is no CSS in this rendering path at all).
+// The files are PrintSans-*.ttf: Liberation Sans unchanged, plus symbols it
+// lacks (rupee, ticks, boxes, diameter, warning sign...) merged in from Noto.
+// See tools/fonts/build-print-fonts.py.
 const PDF_FONT_FAMILY="LibSans";
 const PDF_PAD_X=3,PDF_PAD_Y=2;
 const PDF_LINE_HEIGHT_FACTOR=1.18;
@@ -685,8 +688,9 @@ class SvgSurface{
       const tx=opt.align==="right"?x-w:opt.align==="center"?x-w/2:x;
       // jsPDF silently leaves out any character the embedded font has no glyph
       // for. Leave out the same ones, or the browser would substitute another
-      // font and the preview would hide the loss.
-      const shown=ln.split("").filter(ch=>meta.characterToGlyph(ch.charCodeAt(0))).join("");
+      // font and the preview would hide the loss. U+FE0F (invisible) is dropped
+      // too: it asks the browser for its own colour emoji.
+      const shown=ln.split("").filter(ch=>ch!=="\uFE0F"&&meta.characterToGlyph(ch.charCodeAt(0))).join("");
       if(!shown.trim())return;
       const st=(this.style.includes("bold")?' font-weight="700"':"")+(this.style.includes("italic")?' font-style="italic"':"");
       this.out.push(`<text x="${n(tx)}" y="${n(y+i*this.size*this.m.getLineHeightFactor())}" font-size="${n(this.size)}" fill="${this.color}"${st}>${esc(shown)}</text>`);
@@ -836,7 +840,7 @@ function arrayBufferToBase64(buf){
 async function ensureFonts(){
   if(FONT_DATA)return FONT_DATA;
   const base=new URL("fonts/",location.href).href;
-  const files={regular:"LiberationSans-Regular.ttf",bold:"LiberationSans-Bold.ttf",italic:"LiberationSans-Italic.ttf",bolditalic:"LiberationSans-BoldItalic.ttf"};
+  const files={regular:"PrintSans-Regular.ttf",bold:"PrintSans-Bold.ttf",italic:"PrintSans-Italic.ttf",bolditalic:"PrintSans-BoldItalic.ttf"};
   const entries=await Promise.all(Object.entries(files).map(async([k,name])=>{
     const res=await fetch(base+name);
     if(!res.ok)throw new Error("Unable to load print font "+name+" ("+res.status+")");
@@ -846,10 +850,10 @@ async function ensureFonts(){
   return FONT_DATA;
 }
 function registerFonts(pdf,fontData){
-  pdf.addFileToVFS("LiberationSans-Regular.ttf",fontData.regular);pdf.addFont("LiberationSans-Regular.ttf",PDF_FONT_FAMILY,"normal");
-  pdf.addFileToVFS("LiberationSans-Bold.ttf",fontData.bold);pdf.addFont("LiberationSans-Bold.ttf",PDF_FONT_FAMILY,"bold");
-  pdf.addFileToVFS("LiberationSans-Italic.ttf",fontData.italic);pdf.addFont("LiberationSans-Italic.ttf",PDF_FONT_FAMILY,"italic");
-  pdf.addFileToVFS("LiberationSans-BoldItalic.ttf",fontData.bolditalic);pdf.addFont("LiberationSans-BoldItalic.ttf",PDF_FONT_FAMILY,"bolditalic");
+  pdf.addFileToVFS("PrintSans-Regular.ttf",fontData.regular);pdf.addFont("PrintSans-Regular.ttf",PDF_FONT_FAMILY,"normal");
+  pdf.addFileToVFS("PrintSans-Bold.ttf",fontData.bold);pdf.addFont("PrintSans-Bold.ttf",PDF_FONT_FAMILY,"bold");
+  pdf.addFileToVFS("PrintSans-Italic.ttf",fontData.italic);pdf.addFont("PrintSans-Italic.ttf",PDF_FONT_FAMILY,"italic");
+  pdf.addFileToVFS("PrintSans-BoldItalic.ttf",fontData.bolditalic);pdf.addFont("PrintSans-BoldItalic.ttf",PDF_FONT_FAMILY,"bolditalic");
 }
 function fontStyleFor(font){return(font?.bold&&font?.italic)?"bolditalic":font?.bold?"bold":font?.italic?"italic":"normal"}
 function hexToRgb(hex){if(!hex)return null;const h=String(hex).replace("#","");if(h.length!==6)return null;return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}

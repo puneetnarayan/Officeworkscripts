@@ -8,3 +8,15 @@ Full text: https://scripts.sil.org/OFL
 Bundled here (tools/fonts/) so Excel2PDF can embed real vector text in the
 generated PDF (metrically compatible with Arial), instead of rasterizing
 pages as images.
+
+----------------------------------------------------------------------
+Print Sans (PrintSans-Regular, -Bold, -Italic, -BoldItalic)
+A modified version of the Liberation Sans fonts above, renamed as their
+license requires, with additional symbols copied from:
+  Noto Sans              Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+  Noto Sans Math         Copyright 2022 The Noto Project Authors (https://github.com/notofonts/math)
+  Noto Sans Symbols, 2   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)
+
+Licensed under the SIL Open Font License, Version 1.1.
+Full text: https://scripts.sil.org/OFL
+Built by build-print-fonts.py.
