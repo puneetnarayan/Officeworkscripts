@@ -138,6 +138,11 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 /* PDF viewers never draw a hairline thinner than one screen pixel; without
    this the 0.3pt grid would look fainter here than in the opened PDF. */
 .pdf-page svg .ln{fill:none;stroke-width:1px;vector-effect:non-scaling-stroke}
+/* Excel row numbers: screen only, styled like Excel's own row headings */
+.rowNos{pointer-events:none}
+.rowNos rect{fill:#eef1f5;stroke:#c9d1da;stroke-width:1px;vector-effect:non-scaling-stroke}
+.rowNos rect.hdrRow{fill:#ffcf9f}
+.pdf-page svg .rowNos text{fill:#4b5a6b;user-select:none}
 .pdf-page svg .pdfLink{fill:transparent;cursor:pointer}
 .sheetResetRow{width:100%;position:sticky;left:0;display:flex;justify-content:center}
 .sheetResetBtn{background:#fff;border:1px solid var(--line);color:var(--muted);font-size:11px;padding:5px 12px;border-radius:20px;font-weight:600;margin:0}
@@ -217,7 +222,7 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
       <div id="analysisCard" class="card hidden">
         <div class="tableBar">
           <b>Worksheets</b><span id="previewInfo"></span>
-          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain. Changes in this table appear in it straight away. You can also drag a column boundary on a page to resize that column.<br><br>Zoom: click the preview, then scroll the mouse wheel. Drag to move around. Click again or press Esc to go back to normal scrolling. Ctrl + wheel zooms at any time.</span></span>
+          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain, except the grey Excel row numbers on the left: they are only on screen, to help you set Header rows (tinted orange). Changes in this table appear in it straight away. You can also drag a column boundary on a page to resize that column.<br><br>Zoom: click the preview, then scroll the mouse wheel. Drag to move around. Click again or press Esc to go back to normal scrolling. Ctrl + wheel zooms at any time.</span></span>
           <span id="zoomHint" class="zoomHint"></span>
           <button id="zoomReset" type="button" title="Fit the pages to the width of the preview (Shift + Alt + C)">Fit width</button>
           <button id="analysisToggle" type="button" aria-expanded="true" aria-controls="analysisBody"></button>
@@ -773,9 +778,29 @@ function paintPage(el){
   if(el._starts){drawVectorIndexPage(s,el._starts,el._indexPage,el._homeLink);el.innerHTML=s.toSvg();el._painted=true;return}
   const p=el._page,table=drawVectorPage(s,p);
   if(el._homeLink)addHomeLink(s,p.sz.w);
+  s.out.push(rowNumbers(p,table));
   el.innerHTML=s.toSvg();
   el.appendChild(resizeOverlay(p,table));
   el._painted=true;
+}
+// Excel row numbers beside the table, to help choose "Header rows". This is
+// the one thing on a preview page that is not in the PDF, so it is added here
+// and not in the shared draw functions. The current header rows are tinted.
+function rowNumbers(p,table){
+  const MAX=8,hdr=p.x.headerRange,n=v=>Math.round(v*100)/100;
+  const w=String(p.dataEnd+1).length*MAX*.556+5,x=Math.max(0,table.x-w-1);
+  let y=table.y,out="";
+  const add=r=>{
+    const h=p.rowHeightsAll[r-p.rowBaseR]??0;
+    if(h>0){
+      const size=Math.min(MAX,h*.85),on=hdr&&r>=hdr.start&&r<=hdr.end;
+      out+=`<rect class="${on?"hdrRow":""}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/><text x="${n(x+w-2.5)}" y="${n(y+h/2+size*.36)}" font-size="${n(size)}" text-anchor="end">${r+1}</text>`;
+    }
+    y+=h;
+  };
+  if(p.headerRange)for(let r=p.headerRange.start;r<=p.headerRange.end;r++)add(r);
+  for(let r=p.dataStart;r<=p.dataEnd;r++)add(r);
+  return`<g class="rowNos">${out}</g>`;
 }
 // Only pages near the viewport are drawn; the rest are correctly-sized blanks
 // until scrolled to, so a workbook with hundreds of pages stays responsive.
