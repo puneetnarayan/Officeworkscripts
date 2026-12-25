@@ -88,6 +88,7 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 #analysis select,#analysis input{padding:3px 6px;font-size:12.5px}
 #analysis tr>:last-child{border-right:0;width:88px}#analysis tbody tr:last-child td{border-bottom:0}
 /* the sheet on view in the preview; an edited row has an orange edge instead */
+#analysis tbody tr{cursor:pointer}#analysis tbody tr:not(.current):hover td{background:#f6f8fa}
 #analysis tr.current td{background:#ffe0c2}
 #analysis tr.changed td:first-child{box-shadow:inset 4px 0 0 var(--accent)}
 #analysis .undo{visibility:hidden;margin:0;padding:3px 10px;font-size:11.5px;background:#e9eef4;border-radius:6px;white-space:nowrap}
@@ -211,7 +212,7 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
         </div>
         <div class="check"><input id="showFilename" type="checkbox" checked><label for="showFilename">Show source filename in footer</label></div>
         <div class="check"><input id="index" type="checkbox" checked><label for="index">Create Table of Contents / Index</label></div>
-        <div class="check"><input id="home" type="checkbox" checked><label for="home">HOME button linking to Index</label></div>
+        <div class="check"><input id="home" type="checkbox" checked><label for="home">HOME button linking to Index (on screen, not on paper)</label></div>
         <div style="margin-top:12px"><button id="generate" class="success hidden">Generate &amp; Auto-Download PDF</button></div>
         <progress id="progress" value="0" max="100"></progress>
         <div id="status"></div>
@@ -693,6 +694,15 @@ $("analysis").addEventListener("click",e=>{
   tr.querySelector(".font").value=x.font;tr.querySelector(".hdr").value=x.headers;
   applyRow(tr,x);
 });
+// Clicking a row shows the first page of its sheet. Using one of its boxes
+// does too, unless the sheet is already on view: then the place is kept.
+$("analysis").tBodies[0].addEventListener("click",e=>{
+  const tr=e.target.closest("tr");
+  if(!tr||e.target.closest("button")||(e.target.closest("input,select")&&tr.classList.contains("current")))return;
+  const x=results[tr.sectionRowIndex];
+  const el=x&&Array.from($("previewPages").querySelectorAll(".pdf-page")).find(p=>p.dataset.sheet===x.name);
+  if(el)goToPreviewPage(el.dataset.pageNumber);
+});
 // Folding the table away hands its height to the preview.
 function openAnalysisBody(open){
   $("analysisToggle").innerHTML=open?"&#9650; Hide table":"&#9660; Show table";
@@ -813,7 +823,10 @@ function paintVisible(){
   }
 }
 // Highlight the table row of the sheet on view: the page showing the largest
-// share of itself (or of the panel, if taller), the upper one on a tie.
+// share of itself (or of the panel, if taller), the upper one on a tie. A page
+// just jumped to wins until the preview scrolls: near the end of the document
+// it cannot reach the top of the panel.
+let jumpedTo=null;
 function markCurrentSheet(){
   const box=$("previewPages").getBoundingClientRect();
   let best=null,most=.01;
@@ -823,6 +836,8 @@ function markCurrentSheet(){
     const share=(Math.min(r.bottom,box.bottom)-Math.max(r.top,box.top))/Math.min(r.height,box.height);
     if(share>most+.01){most=share;best=el}
   }
+  if(jumpedTo&&jumpedTo.el.isConnected&&jumpedTo.top===$("previewPages").scrollTop)best=jumpedTo.el;
+  else jumpedTo=null;
   const x=best&&results.find(x=>x.name===best.dataset.sheet);
   const row=x?$("analysis").tBodies[0].rows[x.i]:null,old=$("analysis").querySelector("tr.current");
   if(row===old)return;
@@ -956,7 +971,10 @@ function redrawSheetLive(sheetName){
 }
 function goToPreviewPage(no){
   const host=$("previewPages"),el=host.querySelector(`[data-page-number="${no}"]`);
-  if(el)host.scrollTop=el.offsetTop-12;
+  if(!el)return;
+  host.scrollTop=el.offsetTop-12;
+  jumpedTo={el,top:host.scrollTop};
+  queuePaint();
 }
 async function renderPreview(){
   if(!wb||!results.length)return;
@@ -1300,10 +1318,33 @@ function drawVectorPage(pdf,page){
   if(home)drawHomeBadge(pdf,sz.w);
   return{x:bodyX,y:tableTop,w:colGeom.total,h:tableBottom-tableTop};
 }
+// The badge is for clicking, so it shows on screen but not on paper: in the PDF
+// it sits in an optional-content layer whose print state is off. The preview's
+// SvgSurface has no pdf.internal.write and simply draws it.
 function drawHomeBadge(pdf,w){
+  const layer=!!(pdf.internal&&pdf.internal.write);
+  if(layer)pdf.internal.write("/OC /ScreenOnly BDC");
   pdf.setFillColor(217,105,21);pdf.rect(w-80,5,75,25,"F");
   pdf.setFont(PDF_FONT_FAMILY,"bold");pdf.setFontSize(9);pdf.setTextColor(255,255,255);
   pdf.text("HOME",w-80+37.5,20,{align:"center"});
+  if(layer)pdf.internal.write("EMC");
+}
+// Writes the ScreenOnly layer used above. jsPDF has no layer support, so this
+// uses its output events. Call it last, after all drawing: images also write to
+// the XObject dictionary, which this closes to add /Properties beside it.
+function addScreenOnlyLayer(pdf){
+  const {events,newObject,write}=pdf.internal;
+  let id;
+  events.subscribe("putResources",()=>{
+    id=newObject();
+    write("<</Type/OCG/Name(HOME button - screen only)/Usage<</View<</ViewState/ON>>/Print<</PrintState/OFF>>>>>>");
+    write("endobj");
+  });
+  events.subscribe("putXobjectDict",()=>write(`>> /Properties << /ScreenOnly ${id} 0 R`));
+  events.subscribe("putCatalog",()=>{
+    const use=e=>`<</Event/${e}/Category[/${e}]/OCGs[${id} 0 R]>>`;
+    write(`/OCProperties<</OCGs[${id} 0 R]/D<</ON[${id} 0 R]/Order[]/AS[${use("View")}${use("Print")}]>>>>`);
+  });
 }
 function addHomeLink(pdf,w){pdf.link(w-80,5,75,25,{pageNumber:1,top:0})}
 // Rows that fit on one A4 index page between its heading and the timestamp.
@@ -1374,6 +1415,7 @@ async function generatePdf(){
       done++;$("progress").value=done/total*100;status(`Generating page ${done} of ${total}...`);
     });
     if(opt.home&&opt.index)for(const p of allPages){pdf.setPage(p.no);addHomeLink(pdf,p.sz.w)}
+    if(opt.home)addScreenOnlyLayer(pdf);
     let name=$("output").value.trim()||fileObj.name.replace(/\.[^.]+$/i,"")+".pdf";
     if(!/\.pdf$/i.test(name))name+=".pdf";
     pdf.save(name);
