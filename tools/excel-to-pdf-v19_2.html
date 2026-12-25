@@ -90,6 +90,8 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
 /* the sheet on view in the preview; an edited row has an orange edge instead */
 #analysis tbody tr{cursor:pointer}#analysis tbody tr:not(.current):hover td{background:#f6f8fa}
 #analysis tr.current td{background:#ffe0c2}
+#analysis tr>:first-child{min-width:46px;white-space:nowrap}
+#analysis tr.locked td:first-child::after{content:"\1F512";font-size:11px;margin-left:5px}
 #analysis tr.changed td:first-child{box-shadow:inset 4px 0 0 var(--accent)}
 #analysis .undo{visibility:hidden;margin:0;padding:3px 10px;font-size:11.5px;background:#e9eef4;border-radius:6px;white-space:nowrap}
 #analysis tr.changed .undo{visibility:visible}
@@ -223,7 +225,7 @@ button{border:0;border-radius:9px;padding:11px 18px;font-weight:700;cursor:point
       <div id="analysisCard" class="card hidden">
         <div class="tableBar">
           <b>Worksheets</b><span id="previewInfo"></span>
-          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain, except the grey Excel row numbers on the left: they are only on screen, to help you set Header rows (tinted orange). Changes in this table appear in it straight away. You can also drag a column boundary on a page to resize that column.<br><br>Zoom: click the preview, then scroll the mouse wheel. Drag to move around. Click again or press Esc to go back to normal scrolling. Ctrl + wheel zooms at any time.</span></span>
+          <span class="infoIcon" tabindex="0">i<span class="infoTip">The preview shows exactly what the downloaded PDF will contain, except the grey Excel row numbers on the left: they are only on screen, to help you set Header rows (tinted orange). Changes in this table appear in it straight away.<br><br>Point at a row to see its sheet; move away and the preview goes back to where it was. Click the row to lock the preview there (&#128274;), so pointing at other rows no longer moves it. Click it again to unlock.<br><br> You can also drag a column boundary on a page to resize that column.<br><br>Zoom: click the preview, then scroll the mouse wheel. Drag to move around. Click again or press Esc to go back to normal scrolling. Ctrl + wheel zooms at any time.</span></span>
           <span id="zoomHint" class="zoomHint"></span>
           <button id="zoomReset" type="button" title="Fit the pages to the width of the preview (Shift + Alt + C)">Fit width</button>
           <button id="analysisToggle" type="button" aria-expanded="true" aria-controls="analysisBody"></button>
@@ -672,6 +674,7 @@ function markChanged(tr,x){
 }
 function applyRow(tr,x){
   markChanged(tr,x);
+  if(!x.empty)lockSheet(x.name);
   previewJump=x.name;
   schedulePreview();
 }
@@ -694,14 +697,66 @@ $("analysis").addEventListener("click",e=>{
   tr.querySelector(".font").value=x.font;tr.querySelector(".hdr").value=x.headers;
   applyRow(tr,x);
 });
-// Clicking a row shows the first page of its sheet. Using one of its boxes
-// does too, unless the sheet is already on view: then the place is kept.
-$("analysis").tBodies[0].addEventListener("click",e=>{
-  const tr=e.target.closest("tr");
-  if(!tr||e.target.closest("button")||(e.target.closest("input,select")&&tr.classList.contains("current")))return;
-  const x=results[tr.sectionRowIndex];
-  const el=x&&Array.from($("previewPages").querySelectorAll(".pdf-page")).find(p=>p.dataset.sheet===x.name);
+// Pointing at a row shows its sheet in the preview; leaving the table puts the
+// preview back. A click locks the preview on that sheet, so pointing at other
+// rows does nothing until the locked row is clicked again. Using a box in a row
+// locks it too, or the preview would move away while its settings are edited.
+let lockedSheet=null,peekFrom=null,peekTimer=0,peekRow=null;
+const PEEK_DELAY=120; // ms, so crossing the table does not flick through sheets
+function sheetOfRow(tr){return results[tr.sectionRowIndex]}
+function markLock(){
+  for(const tr of $("analysis").tBodies[0].rows){
+    const on=lockedSheet!==null&&sheetOfRow(tr)?.name===lockedSheet;
+    tr.classList.toggle("locked",on);
+    tr.title=on?"Locked: click to unlock":"";
+  }
+}
+function showSheet(name){
+  const el=Array.from($("previewPages").querySelectorAll(".pdf-page")).find(p=>p.dataset.sheet===name);
   if(el)goToPreviewPage(el.dataset.pageNumber);
+  return!!el;
+}
+function lockSheet(name){lockedSheet=name;clearTimeout(peekTimer);peekFrom=null;markLock()}
+// The place to return to: a page and how far down it the panel's top edge is.
+function rememberPlace(){
+  const host=$("previewPages"),pages=Array.from(host.querySelectorAll(".pdf-page"));
+  const el=pages.find(p=>p.offsetTop+p.offsetHeight>host.scrollTop);
+  const row=$("analysis").querySelector("tr.current");
+  return el?{el,part:(host.scrollTop-el.offsetTop)/el.offsetHeight,sheet:row?sheetOfRow(row).name:null,jumped:jumpedTo&&jumpedTo.el}:null;
+}
+function returnToPlace(){
+  const host=$("previewPages"),p=peekFrom;
+  if(!p||!p.el.isConnected)return;
+  host.scrollTop=p.el.offsetTop+p.part*p.el.offsetHeight;
+  jumpedTo=p.jumped?{el:p.jumped,top:host.scrollTop}:null;
+  queuePaint();
+}
+$("analysis").tBodies[0].addEventListener("mouseover",e=>{
+  const tr=e.target.closest("tr");
+  if(!tr||tr===peekRow)return;
+  peekRow=tr;clearTimeout(peekTimer);
+  if(lockedSheet!==null)return;
+  peekTimer=setTimeout(()=>{
+    const x=sheetOfRow(tr);
+    if(!x||x.empty)return;
+    peekFrom=peekFrom||rememberPlace();
+    // The sheet that was already on view: show the place in it, not its start.
+    if(peekFrom&&peekFrom.sheet===x.name)returnToPlace();else showSheet(x.name);
+  },PEEK_DELAY);
+});
+$("analysisBody").addEventListener("mouseleave",()=>{clearTimeout(peekTimer);peekRow=null;returnToPlace();peekFrom=null});
+$("analysis").tBodies[0].addEventListener("click",e=>{
+  const tr=e.target.closest("tr"),x=tr&&sheetOfRow(tr);
+  if(!x||x.empty||e.target.closest("button,input,select"))return;
+  if(lockedSheet===x.name&&tr.classList.contains("current"))lockSheet(null);
+  else if(showSheet(x.name))lockSheet(x.name);
+});
+$("analysis").tBodies[0].addEventListener("focusin",e=>{
+  const tr=e.target.closest("tr"),x=tr&&sheetOfRow(tr);
+  if(!x||x.empty||lockedSheet===x.name)return;
+  const onView=peekFrom?peekFrom.sheet===x.name:tr.classList.contains("current");
+  if(!onView)showSheet(x.name);else returnToPlace();
+  lockSheet(x.name);
 });
 // Folding the table away hands its height to the preview.
 function openAnalysisBody(open){
@@ -1427,7 +1482,7 @@ async function generatePdf(){
     alert("Generation failed: "+e.message);
   }finally{btn.disabled=false}
 }
-async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});openAnalysisBody(true);setZoomMode(false);zoom=1;showZoom();$("previewPages").scrollTop=0;analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
+async function handleFile(f){if(!f)return;if(!/\.(xlsx|xls|xlsm)$/i.test(f.name)){alert("Select an Excel file.");return}fileObj=f;lockSheet(null);window.__v18HandleFile=handleFile;$("fileInfo").textContent=`Selected: ${f.name}`;$("output").value=f.name.replace(/\.[^.]+$/i,"")+".pdf";status("Loading workbook and reading exact Excel styles...");COL_OVERRIDES=new Map();COL_PROFILE_CACHE.clear();LAYOUT_CACHE.clear();try{const buf=await f.arrayBuffer();await loadExactStyles(buf);wb=XLSX.read(new Uint8Array(buf),{type:"array",cellStyles:true,cellNF:true});wb.SheetNames.forEach(n=>{if(wb.Sheets[n])wb.Sheets[n].__sheetName=n});openAnalysisBody(true);setZoomMode(false);zoom=1;showZoom();$("previewPages").scrollTop=0;analyseWorkbook()}catch(err){wb=null;status("Load/analysis error: "+err.message);alert("Unable to load workbook: "+err.message)}}
 // Column-resize drag: event delegation so it keeps working after renderPreview()
 // replaces #previewPages's children and pages are redrawn mid-drag.
 let colDrag=null;
